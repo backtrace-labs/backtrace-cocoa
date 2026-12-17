@@ -21,6 +21,9 @@ import CrashReporter
     /// `Attributes` attached to the report.
     @objc public var attributes: Attributes
 
+    /// A pre-dispatch filter supplied a complete replacement, even if it contains no keys.
+    var hasPreparedAttributes = false
+
     /// Raw crash-time metadata sidecars retained for diagnostics but never submitted as attachments.
     var pendingMetadataFilePaths = [String]()
 
@@ -64,15 +67,19 @@ import CrashReporter
         self.plCrashReport = try PLCrashReport(data: reportData)
         self.identifier = identifier
         self.attachmentPaths = attachmentPaths
-        self.attributes = (try? AttributesStorage.retrieve(fileName: identifier.uuidString,
-                                                           directoryUrl: metadataDirectoryUrl))
-            ?? (try? AttributesStorage.retrieve(fileName: identifier.uuidString))
-            ?? [:]
+        do {
+            self.attributes = try AttributesStorage.retrieve(fileName: identifier.uuidString, directoryUrl: metadataDirectoryUrl)
+        } catch FileError.fileNotExists where metadataDirectoryUrl != nil {
+            // Legacy rows may have metadata in the default domain. Only an absent file in the owned domain permits this fallback.
+            self.attributes = (try? AttributesStorage.retrieve(fileName: identifier.uuidString)) ?? [:]
+        } catch {
+            self.attributes = [:]
+        }
         self.persistedObjectURI = managedObject.objectID.uriRepresentation()
         
+        // Stored metadata is the finalized submission view, including an empty view.
+        // Rehydrating raw crash attributes here would restore filtered data.
         super.init()
-        
-        self.extendCrashAttributes()
     }
 }
 

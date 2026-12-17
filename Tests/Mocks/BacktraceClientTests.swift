@@ -211,14 +211,12 @@ final class BacktraceClientTests: QuickSpec {
                                                      dispatcher: dispatcher,
                                                      api: api)
                     DynamicDebuggerCheckerMock.setAttached(false)
-                    let completionCalled = DispatchSemaphore(value: 0)
                     let completionLock = NSLock()
-                    var completionResult: BacktraceResult?
+                    var completionResults = [BacktraceResult]()
                     client.send(message: "stalled report") { result in
                         completionLock.lock()
-                        completionResult = result
+                        completionResults.append(result)
                         completionLock.unlock()
-                        completionCalled.signal()
                     }
 
                     expect(session.started.wait(timeout: .now() + .seconds(2))).to(equal(.success))
@@ -230,12 +228,18 @@ final class BacktraceClientTests: QuickSpec {
                     expect(shutdownReturned.wait(timeout: .now() + .seconds(2))).to(equal(.success))
 
                     expect(session.cancelled.wait(timeout: .now() + .seconds(2))).to(equal(.success))
-                    expect(completionCalled.wait(timeout: .now() + .seconds(2))).to(equal(.success))
-                    expect(completionCalled.wait(timeout: .now() + .milliseconds(100))).to(equal(.timedOut))
+                    // Shutdown returns before the cancelled submission finishes persisting.
+                    // Both the send and its fallback completion run on this dispatcher.
+                    // Drain them before counting callbacks or reopening the store.
+                    guard dispatcher.waitUntilFinished(timeout: .now() + .seconds(15)) == .success else {
+                        fail("Cancelled submission did not finish")
+                        return
+                    }
                     completionLock.lock()
-                    let result = completionResult
+                    let results = completionResults
                     completionLock.unlock()
-                    expect(result?.backtraceStatus).to(equal(.unknownError))
+                    expect(results.count).to(equal(1))
+                    expect(results.first?.backtraceStatus).to(equal(.unknownError))
                     // Native shutdown detaches the retained reporter's Core Data store after
                     // admitted cancellation persistence finishes. Reopen the same durable store
                     // to verify the report instead of querying the closed repository instance.
@@ -312,8 +316,7 @@ private final class StartupCrashReportingMock: CrashReporting {
     func purgePendingCrashReport() throws {}
     func hasPendingCrashes() -> Bool { return false }
     func enableCrashReporting() throws { enableCalls += 1 }
-    func signalContext(_ mutableContext: inout SignalContext) {}
-    func setCustomData(data: Data) {}
+    func publishScope(attributes: Attributes, attachments: Attachments) {}
 }
 
 private final class ShutdownDispatchingSpy: Dispatching {
@@ -334,9 +337,14 @@ private final class ShutdownDispatchingSpy: Dispatching {
 private final class UserInitiatedTestDispatcher: Dispatching {
     private let queue = DispatchQueue(label: "backtrace.client.in-flight-cancellation.tests",
                                       qos: .userInitiated)
+    private let dispatched = DispatchGroup()
+
+    func waitUntilFinished(timeout: DispatchTime) -> DispatchTimeoutResult {
+        dispatched.wait(timeout: timeout)
+    }
 
     func dispatch(_ block: @escaping () -> Void, completion: @escaping () -> Void) {
-        queue.async {
+        queue.async(group: dispatched) {
             block()
             completion()
         }

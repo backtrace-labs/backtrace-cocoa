@@ -8,6 +8,5 @@ protocol CrashReporting {
     func purgePendingCrashReport() throws
     func hasPendingCrashes() -> Bool
     func enableCrashReporting() throws
-    func signalContext(_ mutableContext: inout SignalContext)
-    func setCustomData(data: Data) -> Void
+    func publishScope(attributes: Attributes, attachments: Attachments)
 }

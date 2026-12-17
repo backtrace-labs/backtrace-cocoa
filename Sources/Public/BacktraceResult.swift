@@ -51,7 +51,7 @@ private extension BacktraceReportStatus {
             return .rateLimited
         case .serverError, .unknownError:
             return .retryable
-        case .debuggerAttached:
+        case .debuggerAttached, .filtered:
             return .permanentFailure
         }
     }

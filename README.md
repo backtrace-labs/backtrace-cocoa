@@ -75,5 +75,30 @@ BacktraceClient.shared = try BacktraceClient(configuration: configuration,
                                              crashReporter: crashReporter)
 ```
 
+### Recovering native crash context
+
+Set the client's attributes and attachments during normal execution. 
+The SDK publishes an atomic snapshot in the app's crash store and embeds a session marker in the native payload.
+Use the same crash store on the next launch. The SDK reads the snapshot for the crashing process before retrying delivery. It can still read older crash payloads.
+
+Snapshots are limited to 512 KiB and the first 20 attachment references. Keep those files available and unchanged through recovery. 
+The snapshot holds file bookmarks, writing new contents to a file can change what is recovered. If the marked snapshot is missing or invalid, the SDK reports `backtrace.crash_metadata=unavailable` without substituting the new session's attributes.
+
+### Filtering handled report attributes
+
+Set `prepareHandledAttributes` before you create the client. This optional closure runs synchronously on the calling thread before dispatch, storage or upload.
+
+```swift
+configuration.prepareHandledAttributes = { attributes in
+    if attributes["skipReport"] as? Bool == true { return nil }
+    var allowed = attributes
+    allowed.removeValue(forKey: "account.email")
+    return allowed
+}
+```
+
+Return a complete property-list-compatible dictionary. Returning `[:]` keeps the report with an empty attribute set, including on retry. Returning `nil` or unsupported values drops the report and completes with `.filtered`.
+The hook applies only to handled attributes. Raw diagnostic bytes and attachments remain unchanged, and transport delegates can still modify individual attempts.
+
 ## Documentation
 For more information about the iOS SDK, including installation, usage, and configuration options, see the [iOS Integration guide](https://docs.saucelabs.com/error-reporting/platform-integrations/ios/setup/) in the Sauce Labs documentation.

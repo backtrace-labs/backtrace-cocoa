@@ -309,7 +309,90 @@ final class BacktraceReporterTests: QuickSpec {
 #endif
             }
 
+            context("given a handled attribute filter") {
+                throwingIt("rejects invalid output and snapshots the accepted scope before dispatch") {
+                    let config = BacktraceClientConfiguration(credentials: credentials)
+                    let report = try reporter.generate()
+                    let driver = PendingCrashReportingMock(pendingReport: report, hasPending: false)
+                    let sdk = try BacktraceReporter(reporter: driver, api: backtraceApi,
+                                                    dbSettings: config.dbSettings, oomMode: .none,
+                                                    networkAvailabilityCheck: { false })
+                    let dispatcher = DeferredHandledDispatcher()
+                    let client = try BacktraceClient(configuration: config, debugger: DetachedDebuggerCheckerMock.self,
+                                                     reporter: sdk, dispatcher: dispatcher, api: backtraceApi)
+                    defer { client.shutdownForNativeBridge() }
+                    urlSession.response = MockConnectionErrorResponse()
+                    urlSession.resetRequestCount()
+                    var results = [BacktraceResult]()
+                    config.prepareHandledAttributes = { _ in ["invalid": NSObject()] }
+                    client.send(message: "invalid") { results.append($0) }
+                    XCTAssertEqual(results.map(\.backtraceStatus), [.filtered])
+                    XCTAssertEqual(results.first?.submissionDisposition, .permanentFailure)
+                    XCTAssertNil(results.first?.report)
+                    XCTAssertNil(dispatcher.pending)
+                    XCTAssertEqual(urlSession.requestCount, 0)
+                    XCTAssertEqual(try sdk.repository.countResources(), 0)
+
+                    let labels = NSMutableArray(object: "capture")
+                    config.prepareHandledAttributes = { _ in ["labels": labels] }
+                    client.send(message: "accepted") { results.append($0) }
+                    labels.add("later")
+                    dispatcher.run()
+                    XCTAssertEqual(results.map(\.backtraceStatus), [.filtered, .unknownError])
+                    XCTAssertEqual(urlSession.requestCount, 1)
+                    let stored = try XCTUnwrap(try sdk.repository.getAll().first)
+                    XCTAssertEqual(stored.attributes["labels"] as? [String], ["capture"])
+                    XCTAssertNil(stored.attributes["error.type"])
+
+                    // The driver reuses the same report ID for the replacement.
+                    config.prepareHandledAttributes = { _ in [:] }
+                    client.send(message: "empty") { results.append($0) }
+                    dispatcher.run()
+                    XCTAssertEqual(results.map(\.backtraceStatus), [.filtered, .unknownError, .unknownError])
+                    XCTAssertEqual(urlSession.requestCount, 2)
+                    client.shutdownForNativeBridge()
+
+                    let reader = try PersistentRepository<BacktraceReport>(settings: config.dbSettings)
+                    defer {
+                        try? reader.clear()
+                        reader.shutdownForNativeBridge()
+                    }
+                    let rows = try reader.getAll()
+                    XCTAssertEqual(rows.map(\.identifier), [report.identifier])
+                    XCTAssertTrue(try XCTUnwrap(rows.first).attributes.isEmpty)
+                }
+
+                throwingIt("never restores legacy attributes over corrupt repository metadata") {
+                    let report = try reporter.generate()
+                    report.attributes = [:]
+                    try reporter.repository.save(report)
+                    let name = report.identifier.uuidString
+                    try AttributesStorage.store(["private": "legacy"], fileName: name)
+                    defer { try? AttributesStorage.remove(fileName: name) }
+                    let owned = try AttributesStorage.AttributesConfig(
+                        fileName: name, directoryUrl: reporter.repository.metadataDirectoryUrl
+                    )
+                    try Data([0xff, 0x00]).write(to: owned.fileUrl)
+                    let row = try XCTUnwrap(try reporter.repository.getAll().first)
+                    XCTAssertTrue(row.attributes.isEmpty)
+                }
+            }
+
             context("given a pending native crash") {
+                throwingIt("retains recovered attributes across repeated ingestion after a failed purge") {
+                    let generated = try reporter.generate()
+                    let pending = try BacktraceReport(pendingReport: generated.reportData,
+                                                      attributes: ["session": "original", "status": "first"],
+                                                      attachmentPaths: [])
+                    try reporter.repository.savePending(pending)
+                    pending.attributes = ["status": "second"]
+                    try reporter.repository.savePending(pending)
+                    let rows = try reporter.repository.getAll()
+                    XCTAssertEqual(rows.map(\.identifier), [pending.identifier])
+                    XCTAssertEqual(rows.first?.attributes["session"] as? String, "original")
+                    XCTAssertEqual(rows.first?.attributes["status"] as? String, "second")
+                }
+
                 throwingIt("persists before purging and upserts a repeated payload") {
                     let generated = try BacktraceCrashReporter().generateLiveReport(attributes: [:])
                     let pending = try BacktraceReport(pendingReport: generated.reportData,
@@ -609,16 +692,35 @@ final class BacktraceReporterTests: QuickSpec {
     // swiftlint:enable function_body_length force_try
 }
 
+private final class DeferredHandledDispatcher: Dispatching {
+    private(set) var pending: (() -> Void)?
+
+    func dispatch(_ block: @escaping () -> Void, completion: @escaping () -> Void) {
+        pending = {
+            block()
+            completion()
+        }
+    }
+
+    func run() {
+        let work = pending
+        pending = nil
+        work?()
+    }
+}
+
 private final class PendingCrashReportingMock: CrashReporting {
     let report: BacktraceReport
     var purgeError: Error?
     var events = [String]()
-    private var pending = true
+    private var pending: Bool
     private let provider: (() throws -> BacktraceReport)?
 
     init(pendingReport: BacktraceReport,
+         hasPending: Bool = true,
          provider: (() throws -> BacktraceReport)? = nil) {
         self.report = pendingReport
+        self.pending = hasPending
         self.provider = provider
     }
 
@@ -641,6 +743,5 @@ private final class PendingCrashReportingMock: CrashReporting {
 
     func hasPendingCrashes() -> Bool { return pending }
     func enableCrashReporting() throws { events.append("enable") }
-    func signalContext(_ mutableContext: inout SignalContext) {}
-    func setCustomData(data: Data) {}
+    func publishScope(attributes: Attributes, attachments: Attachments) {}
 }

@@ -258,8 +258,23 @@ struct ApplicationInfo: AttributesSource {
 }
 
 struct BreadcrumbsInfo: AttributesSource {
-    internal static var currentBreadcrumbsId: Int?
-    internal static var breadcrumbFile: URL?
+    private static let stateLock = NSLock()
+    private static var state: (id: Int?, file: URL?) = (nil, nil)
+
+    static var snapshot: (id: Int?, file: URL?) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return state
+    }
+
+    static func update(id: Int?, file: URL?) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        state = (id, file)
+    }
+
+    static var currentBreadcrumbsId: Int? { snapshot.id }
+    static var breadcrumbFile: URL? { snapshot.file }
 
     var mutable: [String: Any?] {
         if let currentBreadcrumbsId = BreadcrumbsInfo.currentBreadcrumbsId {

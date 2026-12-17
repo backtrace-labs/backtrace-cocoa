@@ -302,6 +302,7 @@ protocol PersistentStorable: AnyObject {
     var reportData: Data { get }
     var attachmentPaths: [String] { get set }
     var attributes: Attributes { get set }
+    var hasPreparedAttributes: Bool { get }
     var pendingMetadataFilePaths: [String] { get set }
     /// Stable Core Data identity for a materialized persisted snapshot.
     /// Live reports have no identity until a later repository fetch.
@@ -576,10 +577,10 @@ final class PersistentRepository<Resource: PersistentStorable> {
             )
         }
         do {
-            try initializeMigratedDeliveryStates()
+            try migrateStoredReports()
         } catch {
             throw RepositoryError.persistentRepositoryInitError(
-                details: "Retry repository delivery state could not be migrated safely."
+                details: "Retry repository records could not be migrated safely."
             )
         }
         performStartupReconciliation(startupReconciliation)
@@ -589,13 +590,22 @@ final class PersistentRepository<Resource: PersistentStorable> {
     /// Lightweight migration leaves the new optional state unset on rows created by released SDKs.
     /// Those rows were all ordinary retry work, initialize them directly,
     /// without depending on the temporary global sidecar used only by unreleased development builds.
-    private func initializeMigratedDeliveryStates() throws {
+    private func migrateStoredReports() throws {
         try withTransaction {
             try backgroundContext.performAndWaitThrowing {
                 do {
-                    for managedObject in try _getResourcesLocked()
-                    where managedObject.value(forKey: "deliveryStateRaw") == nil {
-                        setDeliveryStateLocked(.readyForRetry, on: managedObject)
+                    for managedObject in try _getResourcesLocked() {
+                        if managedObject.value(forKey: "deliveryStateRaw") == nil {
+                            setDeliveryStateLocked(.readyForRetry, on: managedObject)
+                        }
+                        // Commit moved attachment references before reconciliation can remove their generations.
+                        guard let key = managedObject.value(forKey: "hashProperty") as? String,
+                              let identifier = UUID(uuidString: key),
+                              let paths = managedObject.value(forKey: "attachmentPaths") as? [String] else { continue }
+                        let relocated = try paths.map { try attachmentStore.relocatedPath($0, reportIdentifier: identifier) }
+                        if relocated != paths {
+                            managedObject.setValue(relocated, forKey: "attachmentPaths")
+                        }
                     }
                     if backgroundContext.hasChanges {
                         try contextSave(backgroundContext)
@@ -784,11 +794,14 @@ extension PersistentRepository: Repository {
             storedAttachments = candidateAttachments
         }
 
-        var persistedAttributes = (try? AttributesStorage.retrieve(
-            fileName: resource.identifier.uuidString,
-            directoryUrl: metadataDirectoryUrl
-        )) ?? [:]
-        persistedAttributes += resource.attributes
+        // Reingesting a pending crash can supply fewer sidecars.
+        // Keep durable fields unless the handled-report filter explicitly replaced the entire set (including with [:]).
+        var persistedAttributes = resource.attributes
+        if !resource.hasPreparedAttributes, existingSnapshot != nil,
+           let previous = try? AttributesStorage.retrieve(fileName: resource.identifier.uuidString,
+                                                          directoryUrl: metadataDirectoryUrl) {
+            persistedAttributes = previous + persistedAttributes
+        }
         if isPendingCrash {
             let sanitized = propertyListSafeAttributes(persistedAttributes)
             persistedAttributes = sanitized.attributes

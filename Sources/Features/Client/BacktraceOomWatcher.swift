@@ -190,8 +190,9 @@ final class BacktraceOomWatcher {
             self.state.memoryWarningTimestamp = now
             self.state.memoryWarningReceived  = true
             
-            // attributes
-            var attrs = self.attributesProvider.allAttributes
+            // Capture the same generation before acquiring the OOM file lock.
+            let scope = self.attributesProvider.reportScope()
+            var attrs = scope.attributes
             attrs["error.message"] = "Out of memory detected."
             attrs["error.type"] = "Low Memory"
             attrs["memory.warning.timestamp"] = now
@@ -205,7 +206,7 @@ final class BacktraceOomWatcher {
             defer { self.stateIOLock.unlock() }
             guard !self.isShutdown else { return }
             Self.reportAttributes = attrs
-            Self.reportAttachments = self.attributesProvider.allAttachments
+            Self.reportAttachments = scope.attachments
             self._saveState()
         }
     }

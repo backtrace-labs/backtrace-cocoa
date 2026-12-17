@@ -12,6 +12,7 @@ final class BacktraceReporter {
         case shutDown
     }
     private let lifecycleCondition = NSCondition()
+    private let scopeLock: NSRecursiveLock
     private var lifecycleState = LifecycleState.active
     private let shutdownThreadKey = "io.backtrace.reporter.shutdown.\(UUID().uuidString)"
     private var oomWatcherEnabled = false
@@ -49,13 +50,14 @@ final class BacktraceReporter {
                              networkAvailabilityCheck: networkAvailabilityCheck)
         let attributesProvider = AttributesProvider(reportHostName: dbSettings.reportHostName)
         self.attributesProvider = attributesProvider
+        self.scopeLock = attributesProvider.scopeLock
         self.backtraceOomWatcher = BacktraceOomWatcher(
             repository: self.repository,
             crashReporter: self.reporter,
             attributes: attributesProvider,
             submissionCoordinator: submissionCoordinator,
             oomMode: oomMode)
-        self.reporter.signalContext(&self.attributesProvider)
+
     }
 
     deinit {
@@ -72,6 +74,7 @@ final class BacktraceReporter {
 extension BacktraceReporter {
 
     func enableCrashReporter() throws {
+        refreshCrashSnapshot()
         try reporter.enableCrashReporting()
         watcher.enable()
         watcher.startDeliveryAsync()
@@ -148,25 +151,48 @@ extension BacktraceReporter: BacktraceClientCustomizing {
 
     var attributes: Attributes {
         get {
+            scopeLock.lock()
+            defer { scopeLock.unlock() }
             return attributesProvider.attributes
-        } set {
+        }
+        set {
+            scopeLock.lock()
+            defer { scopeLock.unlock() }
             attributesProvider.attributes = newValue
-            
-            guard let attributeData = try? JSONSerialization.data(withJSONObject: attributesProvider.scopedAttributes) else {
-                return
-            }
-            self.reporter.setCustomData(data: attributeData)
-        
+            refreshCrashSnapshot()
         }
     }
 
     var attachments: Attachments {
         get {
+            scopeLock.lock()
+            defer { scopeLock.unlock() }
             return attributesProvider.attachments
-        } set {
+        }
+        set {
+            scopeLock.lock()
+            defer { scopeLock.unlock() }
             attributesProvider.attachments = newValue
+            refreshCrashSnapshot()
         }
     }
+
+    func refreshCrashSnapshot() {
+        scopeLock.lock()
+        defer { scopeLock.unlock() }
+        guard !isShutdown else { return }
+        let breadcrumbs = BreadcrumbsInfo.snapshot
+        var attributes = attributesProvider.scopedAttributes
+        var attachments = attributesProvider.attachments
+        if let identifier = breadcrumbs.id {
+            attributes["breadcrumbs.lastId"] = identifier
+        }
+        if let file = breadcrumbs.file {
+            attachments.append(file)
+        }
+        reporter.publishScope(attributes: attributes, attachments: attachments)
+    }
+
 }
 
 extension BacktraceReporter {
@@ -179,20 +205,22 @@ extension BacktraceReporter {
 
     func send(exception: NSException? = nil, attachmentPaths: [String] = [],
               faultMessage: String? = nil) throws -> BacktraceResult {
-        attributesProvider.set(faultMessage: faultMessage)
-        let resource = try reporter.generateLiveReport(exception: exception,
-                                                       attributes: attributesProvider.allAttributes,
-                                                       attachmentPaths: attachmentPaths + attributesProvider.attachmentPaths)
+        let resource = try captureResource(exception: exception, attachmentPaths: attachmentPaths, faultMessage: faultMessage)
         return send(resource: resource)
+    }
+
+    private func captureResource(exception: NSException?, attachmentPaths: [String], faultMessage: String?) throws -> BacktraceReport {
+        scopeLock.lock()
+        attributesProvider.set(faultMessage: faultMessage)
+        let attributes = attributesProvider.allAttributes
+        let paths = attachmentPaths + attributesProvider.attachmentPaths
+        scopeLock.unlock()
+        return try reporter.generateLiveReport(exception: exception, attributes: attributes, attachmentPaths: paths)
     }
 
     func generate(exception: NSException? = nil, attachmentPaths: [String] = [],
                   faultMessage: String? = nil) throws -> BacktraceReport {
-        attributesProvider.set(faultMessage: faultMessage)
-        let resource = try reporter.generateLiveReport(exception: exception,
-                                                       attributes: attributesProvider.allAttributes,
-                                                       attachmentPaths: attachmentPaths + attributesProvider.attachmentPaths)
-        
+        let resource = try captureResource(exception: exception, attachmentPaths: attachmentPaths, faultMessage: faultMessage)
         resource.attributes["error.type"] = "Exception"
         return resource
     }
