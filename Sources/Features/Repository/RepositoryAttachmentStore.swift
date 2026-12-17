@@ -107,6 +107,54 @@ final class RepositoryAttachmentStore {
         }
     }
 
+    /// An app update may move the data container, including the store and its attachment generations.
+    /// Only the application container UUID may differ. Never probe or open the old sandbox path.
+    func relocatedPath(_ path: String, reportIdentifier: UUID) throws -> String {
+        let root = Self.components(rootUrl.path)
+        let saved = Self.components(path)
+        guard root.suffix(3) == ["Library", "Application Support", "BacktraceAttachments"],
+              root.dropLast(4).suffix(3) == ["Containers", "Data", "Application"],
+              saved.count == root.count + 3 else { return path }
+        let container = root.count - 4
+        guard saved.prefix(container) == root.prefix(container),
+              saved[container] != root[container],
+              UUID(uuidString: root[container]) != nil,
+              UUID(uuidString: saved[container]) != nil,
+              saved[(container + 1)..<root.count] == root.suffix(3),
+              saved[root.count] == reportIdentifier.uuidString else { return path }
+
+        let generation = saved[root.count + 1]
+        let leaf = saved[root.count + 2]
+        let parts = leaf.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard UUID(uuidString: generation)?.uuidString == generation, parts.count == 2,
+              let index = UInt(parts[0]), String(index) == parts[0], !parts[1].isEmpty,
+              !leaf.utf8.contains(0) else { return path }
+
+        // Reject symlinks at every level, including links to another owned generation.
+        // An inaccessible store must defer startup rather than trigger orphan deletion.
+        let owner = rootUrl.appendingPathComponent(reportIdentifier.uuidString, isDirectory: true)
+        let folder = owner.appendingPathComponent(generation, isDirectory: true)
+        let file = folder.appendingPathComponent(leaf, isDirectory: false)
+        do {
+            for url in [rootUrl, owner, folder, file] {
+                let type = try fileManager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+                guard type == (url == file ? .typeRegular : .typeDirectory) else { return path }
+            }
+            try requireContained(file)
+            return file.path
+        } catch CocoaError.fileReadNoSuchFile {
+            return path
+        } catch CocoaError.fileNoSuchFile {
+            return path
+        }
+    }
+
+    private static func components(_ path: String) -> [String] {
+        // Foundation can spell the same application container under /var or /private/var.
+        let normalized = path.hasPrefix("/private/var/") ? String(path.dropFirst("/private".count)) : path
+        return normalized.components(separatedBy: "/")
+    }
+
     func rollback(_ storedAttachments: StoredAttachments) {
         guard let generationUrl = storedAttachments.generationUrl,
               contains(generationUrl) else { return }

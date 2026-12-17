@@ -15,6 +15,71 @@ final class BacktraceNativeOwnershipTests: XCTestCase {
         try FileManager.default.removeItem(at: directory)
     }
 
+    func testContainerMoveRepairsPendingAttachmentsBeforeOrphanCleanup() throws {
+        typealias Store = PersistentRepository<BacktraceReport>
+        let manager = FileManager.default
+        let homes = directory.appendingPathComponent("Containers/Data/Application")
+        let old = homes.appendingPathComponent(UUID().uuidString)
+        let new = homes.appendingPathComponent(UUID().uuidString)
+        let support = "Library/Application Support"
+        let input = directory.appendingPathComponent("source.txt")
+        let original = Data("capture".utf8)
+        try original.write(to: input)
+        let payload = try BacktraceCrashReporter().generateLiveReport(attributes: [:]).reportData
+        let pending = try BacktraceReport(pendingReport: payload, attributes: ["session": "old"], attachmentPaths: [input.path])
+        let writer = try Store(settings: BacktraceDatabaseSettings(), storeDirectoryUrl: old.appendingPathComponent(support))
+        try writer.savePending(pending)
+        try writer.promoteAfterSourcePurge(pending)
+        let path = try XCTUnwrap(pending.attachmentPaths.first)
+        writer.shutdownForNativeBridge()
+        try manager.moveItem(at: old, to: new)
+        try Data("changed".utf8).write(to: input)
+        let moved = path.replacingOccurrences(of: old.path, with: new.path)
+        let location = new.appendingPathComponent(support)
+        XCTAssertThrowsError(try Store(settings: BacktraceDatabaseSettings(),
+                                       contextSave: { _ in throw CocoaError(.fileWriteUnknown) },
+                                       storeDirectoryUrl: location))
+        XCTAssertTrue(manager.fileExists(atPath: moved))
+        // Open twice to cover both initial migration and subsequent startup with the committed path.
+        for _ in 0..<2 {
+            let reader = try Store(settings: BacktraceDatabaseSettings(), storeDirectoryUrl: location)
+            defer { reader.shutdownForNativeBridge() }
+            let rows = try reader.getInitialSubmission(count: 2)
+            XCTAssertEqual(rows.map(\.identifier), [pending.identifier])
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.reportData, payload)
+            XCTAssertEqual(row.attributes["session"] as? String, "old")
+            XCTAssertEqual(row.attachmentPaths, [moved])
+            XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: moved)), original)
+        }
+    }
+
+    func testContainerRelocationRejectsForeignAndUnsafePaths() throws {
+        let homes = directory.appendingPathComponent("Containers/Data/Application")
+        let old = homes.appendingPathComponent(UUID().uuidString)
+        let new = homes.appendingPathComponent(UUID().uuidString)
+        let store = try RepositoryAttachmentStore(
+            databaseUrl: new.appendingPathComponent("Library/Application Support/Model.sqlite"))
+        let owner = UUID()
+        let folder = store.rootUrl.appendingPathComponent(owner.uuidString).appendingPathComponent(UUID().uuidString)
+        let file = folder.appendingPathComponent("0-file")
+        let saved = file.path.replacingOccurrences(of: new.path, with: old.path)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("sample".utf8).write(to: file)
+        XCTAssertEqual(try store.relocatedPath(saved, reportIdentifier: owner), file.path)
+        XCTAssertEqual(try store.relocatedPath(saved, reportIdentifier: UUID()), saved)
+        for invalid in [saved.replacingOccurrences(of: old.lastPathComponent, with: "not-a-container"),
+                        saved.replacingOccurrences(of: "/Containers/", with: "/External/"),
+                        saved.replacingOccurrences(of: folder.lastPathComponent, with: UUID().uuidString),
+                        saved.replacingOccurrences(of: "/0-file", with: "/../0-file")] {
+            XCTAssertEqual(try store.relocatedPath(invalid, reportIdentifier: owner), invalid)
+        }
+        let link = folder.appendingPathComponent("1-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        let reference = saved.replacingOccurrences(of: "0-file", with: "1-link")
+        XCTAssertEqual(try store.relocatedPath(reference, reportIdentifier: owner), reference)
+    }
+
     func testSessionAndAttachmentRecoveryWithoutCrashCallbacks() throws {
         let writer = BacktraceCrashSnapshot(directory: directory)
         let id = try XCTUnwrap(BacktraceCrashSnapshot.identifier(writer.marker))
