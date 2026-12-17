@@ -34,8 +34,12 @@ final class BacktraceFileManagerTests: QuickSpec {
                             guard let path = bundle.path(forResource: "test", ofType: "txt") else { fail(); return }
                             let url = URL(fileURLWithPath: path)
 #endif
+                            // An installed XCTest bundle may be signed/read-only.
+                            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                            try FileManager.default.copyItem(at: url, to: copy)
+                            defer { try? FileManager.default.removeItem(at: copy) }
                             expect {
-                                try BacktraceFileManager.excludeFromBackup(url)
+                                try BacktraceFileManager.excludeFromBackup(copy)
                             }.toNot(throwError())
                         }
                     }

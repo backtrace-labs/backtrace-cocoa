@@ -25,3 +25,11 @@ struct UniqueEvent: Event {
         try container.encode(attributes, forKey: .attributes)
     }
 }
+
+extension UniqueEvent {
+    init(capturedName: String, timestamp: Int64, attributes: DecodableAttributes) {
+        self.name = [capturedName]
+        self.timestamp = timestamp
+        self.attributes = attributes
+    }
+}
