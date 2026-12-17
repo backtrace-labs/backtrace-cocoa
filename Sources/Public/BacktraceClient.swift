@@ -120,6 +120,9 @@ private final class BacktraceCompletionGate {
             api.delegate = delegate
             reporter.delegate = delegate
         }
+#if os(iOS) || os(OSX) || targetEnvironment(macCatalyst)
+        breadcrumbsInstance.scopeDidChange = { [weak reporter] in reporter?.refreshCrashSnapshot() }
+#endif
         try startCrashReporter()
     }
 
@@ -247,6 +250,17 @@ extension BacktraceClient: BacktraceReporting {
             return
         }
 
+        if let filter = configuration.prepareHandledAttributes {
+            guard let attributes = filter(resource.attributes),
+                  PropertyListSerialization.propertyList(attributes, isValidFor: .binary),
+                  let data = try? PropertyListSerialization.data(fromPropertyList: attributes, format: .binary, options: 0),
+                  let copy = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? Attributes else {
+                completionGate(BacktraceResult(.filtered))
+                return
+            }
+            resource.attributes = copy
+            resource.hasPreparedAttributes = true
+        }
         dispatcher.dispatch({ [weak self] in
             guard let self = self else {
                 completionGate(BacktraceResult(.unknownError, report: resource))

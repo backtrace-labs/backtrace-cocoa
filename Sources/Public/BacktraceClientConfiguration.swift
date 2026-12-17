@@ -46,6 +46,15 @@ import Foundation
     /// Flag indicating if the Backtrace client should report reports when the debugger is attached. Default `false`.
     @objc public var allowsAttachingDebugger: Bool = false
     
+    /// Runs synchronously on the caller's thread for each handled report, before dispatch.
+    /// Return the complete property-list-compatible attributes to snapshot, or an empty dictionary to remove every attribute.
+    /// Returning nil or an unsupported value completes the send with `.filtered` without storing or uploading the report.
+    ///
+    /// This hook leaves raw diagnostic bytes and attachments unchanged.
+    /// It does not run during crash recovery or retry. 
+    /// Existing transport delegates can still modify each attempt.
+    @objc public var prepareHandledAttributes: ((Attributes) -> Attributes?)?
+
     /// How the SDK should handle OOM detection.
     /// Default is `.none` to preserve launch‑time performance unless the integrator opts‑in.
     @objc public var oomMode: BacktraceOomMode = .none

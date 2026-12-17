@@ -7,14 +7,6 @@ import CrashReporter
 #endif
 import Darwin
 
-private final class BacktraceCrashSignalContext {
-    let attributesProvider: SignalContext
-
-    init(attributesProvider: SignalContext) {
-        self.attributesProvider = attributesProvider
-    }
-}
-
 /// Loads optional crash-time sidecars without making them a prerequisite for crash ingestion.
 struct BacktracePendingCrashMetadata {
     static let attributesErrorKey = "backtrace.pending.attributes.error"
@@ -97,7 +89,11 @@ enum BacktracePendingCrashError: Error {
 @objc public class BacktraceCrashReporter: NSObject {
     private let reporter: PLCrashReporter
     static private let crashName = "live_report"
-    private var retainedSignalContext: BacktraceCrashSignalContext?
+    private let snapshot: BacktraceCrashSnapshot
+    private static let installationLock = NSLock()
+    // PLCrashReporter installs a process-wide handler.
+    // Keep ownership after a partial installation, even if a different client is constructed later.
+    private static var installationClaimed = false
     private let installationStateLock = NSLock()
     private var installationWasAttempted = false
 
@@ -117,41 +113,21 @@ enum BacktracePendingCrashError: Error {
 
     /// Creates an instance of a crash reporter.
     /// - Parameter reporter: An instance of `PLCrashReporter` to use.
-    @objc public init(reporter: PLCrashReporter) {
+    @objc public convenience init(reporter: PLCrashReporter) {
+        let snapshot = BacktraceCrashSnapshot(crashReportPath: reporter.crashReportPath())
+        self.init(reporter: reporter, snapshot: snapshot)
+    }
+
+    internal init(reporter: PLCrashReporter, snapshot: BacktraceCrashSnapshot) {
+        self.snapshot = snapshot
         self.reporter = reporter
         super.init()
     }
 }
 
 extension BacktraceCrashReporter: CrashReporting {
-    func signalContext(_ mutableContext: inout SignalContext) {
-        let handler: @convention(c) (_ signalInfo: UnsafeMutablePointer<siginfo_t>?,
-            _ uContext: UnsafeMutablePointer<ucontext_t>?,
-            _ context: UnsafeMutableRawPointer?) -> Void = { signalInfoPointer, _, context in
-                BacktraceOomWatcher.clean()
-                guard let context = context else { return }
-                let signalContext = Unmanaged<BacktraceCrashSignalContext>
-                    .fromOpaque(context)
-                    .takeUnretainedValue()
-                let attributesProvider = signalContext.attributesProvider
-                guard
-                    let signalInfo = signalInfoPointer?.pointee else {
-                    return
-                }
-            
-                attributesProvider.set(faultMessage: "\(String(cString: strsignal(signalInfo.si_signo)))")
-
-                try? AttributesStorage.store(attributesProvider.dynamicAttributes,
-                                             fileName: BacktraceCrashReporter.crashName)
-                try? AttachmentsStorage.store(attributesProvider.allAttachments,
-                                              fileName: BacktraceCrashReporter.crashName)
-        }
-
-        let signalContext = BacktraceCrashSignalContext(attributesProvider: mutableContext)
-        retainedSignalContext = signalContext
-        let contextPointer = Unmanaged.passUnretained(signalContext).toOpaque()
-        var callbacks = PLCrashReporterCallbacks(version: 0, context: contextPointer, handleSignal: handler)
-        reporter.setCrash(&callbacks)
+    func publishScope(attributes: Attributes, attachments: Attachments) {
+        snapshot.prepare(attributes: attributes, attachments: attachments)
     }
 
     func generateLiveReport(exception: NSException? = nil,
@@ -176,23 +152,58 @@ extension BacktraceCrashReporter: CrashReporting {
     }
 
     func enableCrashReporting() throws {
+        Self.installationLock.lock()
+        let alreadyClaimed = Self.installationClaimed
+        Self.installationClaimed = true
+        Self.installationLock.unlock()
+        guard !alreadyClaimed else {
+            throw NSError(domain: "io.backtrace.crash-reporter", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Native crash reporting has already been enabled."])
+        }
         installationStateLock.lock()
         installationWasAttempted = true
         installationStateLock.unlock()
+        snapshot.activate(preservingPendingSource: reporter.hasPendingCrashReport())
+        reporter.customData = snapshot.marker
         try reporter.enableAndReturnError()
     }
 
     // This function retrieves, constructs, and sends the pending crash report
     func pendingCrashReport() throws -> BacktraceReport {
-        let reportData = try reporter.loadPendingCrashReportDataAndReturnError()
-        let metadata = BacktracePendingCrashMetadata.load(fileName: BacktraceCrashReporter.crashName)
+        let report = try recoverPendingReport(data: reporter.loadPendingCrashReportDataAndReturnError())
+        BacktraceOomWatcher.clean()
+        return report
+    }
+
+    /// The original payload identifies the originating process.
+    /// Legacy metadata is consulted only for unmarked pending sources and for dead-letter recovery.
+    func recoverPendingReport(data reportData: Data,
+                              legacyFileName: String = BacktraceCrashReporter.crashName) throws -> BacktraceReport {
         do {
-            let report = try BacktraceReport(pendingReport: reportData,
-                                             attributes: metadata.attributes,
-                                             attachmentPaths: metadata.attachmentPaths)
-            report.pendingMetadataFilePaths = metadata.rawSidecarPaths
+            let report = try BacktraceReport(pendingReport: reportData, attributes: [:], attachmentPaths: [])
+            let marker = report.plCrashReport.customData
+            if BacktraceCrashSnapshot.hasMarkerNamespace(marker) {
+                // Versions we cannot decode must never inherit another session's legacy metadata.
+                if let source = BacktraceCrashSnapshot.identifier(marker) {
+                    let recovered = snapshot.recover(source)
+                    report.attributes = recovered.attributes
+                    report.attachmentPaths = recovered.paths
+                } else {
+                    report.attributes = BacktraceCrashSnapshot.unavailable
+                }
+                if report.attributes["error.message"] == nil, let signal = report.plCrashReport.signalInfo?.name {
+                    report.attributes["error.message"] = signal
+                }
+            } else {
+                let metadata = BacktracePendingCrashMetadata.load(fileName: legacyFileName)
+                // The original reader applied the payload's JSON after loading the legacy sidecar.
+                report.attributes = metadata.attributes + report.attributes
+                report.attachmentPaths += metadata.attachmentPaths
+                report.pendingMetadataFilePaths = metadata.rawSidecarPaths
+            }
             return report
         } catch {
+            let metadata = BacktracePendingCrashMetadata.load(fileName: legacyFileName)
             throw BacktracePendingCrashError.invalidPayload(data: reportData,
                                                             rawSidecarPaths: metadata.rawSidecarPaths,
                                                             diagnostics: metadata.diagnostics,
@@ -200,9 +211,6 @@ extension BacktraceCrashReporter: CrashReporting {
         }
     }
     
-    func setCustomData(data: Data) {
-        self.reporter.customData = data
-    }
 
     func hasPendingCrashes() -> Bool {
         return reporter.hasPendingCrashReport()

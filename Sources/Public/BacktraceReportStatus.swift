@@ -12,6 +12,8 @@ import Foundation
     case unknownError
     /// Client limit reached.
     case limitReached
+    /// A capture-time filter dropped the report before persistence.
+    case filtered
 }
 
 extension BacktraceReportStatus: CustomStringConvertible {
@@ -25,6 +27,8 @@ extension BacktraceReportStatus: CustomStringConvertible {
             return "Application does not allow to attach the debugger."
         case .unknownError:
             return "An unknown server error occurred."
+        case .filtered:
+            return "Report filtered before persistence."
         case .limitReached:
             return "Application limit reached."
         }

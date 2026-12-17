@@ -73,6 +73,62 @@ final class BacktraceBreadcrumbTests: QuickSpec {
                 _ = breadcrumbs.clear()
                 breadcrumbs.disableBreadcrumbs()
             }
+            context("publishing the crash snapshot") {
+                it("publishes only successful cursor changes and stops after shutdown") {
+                    let observed = BacktraceBreadcrumbs()
+                    let settings = BacktraceBreadcrumbSettings(
+                        breadcrumbLogFileName: "scope-\(UUID().uuidString)", breadcrumbTypes: [.manual])
+                    let url = try settings.getBreadcrumbLogPath()
+                    defer { try? FileManager.default.removeItem(at: url) }
+                    var publications = 0
+                    observed.scopeDidChange = { publications += 1 }
+                    observed.enableBreadcrumbs(settings)
+                    let first = try XCTUnwrap(observed.getCurrentBreadcrumbId)
+                    XCTAssertEqual(publications, 1)
+                    XCTAssertFalse(observed.addBreadcrumb(String(repeating: "x", count: 5000)))
+                    XCTAssertEqual(observed.getCurrentBreadcrumbId, first)
+                    XCTAssertEqual(publications, 1)
+                    XCTAssertTrue(observed.addBreadcrumb("recorded"))
+                    XCTAssertEqual(observed.getCurrentBreadcrumbId, first + 1)
+                    XCTAssertEqual(publications, 2)
+                    XCTAssertTrue(observed.clear())
+                    XCTAssertEqual(publications, 3)
+                    observed.shutdownForNativeBridge()
+                    XCTAssertEqual(publications, 4)
+                    XCTAssertFalse(observed.addBreadcrumb("after shutdown"))
+                    XCTAssertFalse(observed.clear())
+                    XCTAssertEqual(publications, 4)
+                }
+
+                it("keeps failed writes out of the file, cursor and publication callback") {
+                    let observed = BacktraceBreadcrumbs()
+                    let settings = BacktraceBreadcrumbSettings(
+                        breadcrumbLogFileName: "blocked-\(UUID().uuidString)", breadcrumbTypes: [.manual])
+                    let url = try settings.getBreadcrumbLogPath()
+                    // A directory in place of the log file rejects atomic writes even as a privileged user.
+                    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+                    defer {
+                        observed.disableBreadcrumbs()
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                    var publications = 0
+                    observed.scopeDidChange = { publications += 1 }
+                    observed.enableBreadcrumbs(settings)
+                    let first = try XCTUnwrap(observed.getCurrentBreadcrumbId)
+                    XCTAssertFalse(observed.addBreadcrumb("rejected"))
+                    XCTAssertFalse(observed.clear())
+                    XCTAssertEqual(publications, 1)
+                    XCTAssertEqual(observed.getCurrentBreadcrumbId, first)
+                    try FileManager.default.removeItem(at: url)
+                    XCTAssertTrue(observed.addBreadcrumb("accepted"))
+                    XCTAssertEqual(publications, 2)
+                    XCTAssertEqual(observed.getCurrentBreadcrumbId, first + 1)
+                    let data = try Data(contentsOf: url)
+                    let entries = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+                    XCTAssertEqual(entries.compactMap { $0["message"] as? String }, ["accepted"])
+                }
+            }
+
             context("breadcrumbs are not enabled") {
                 it("fails to add breadcrumb") {
                     breadcrumbs.disableBreadcrumbs()

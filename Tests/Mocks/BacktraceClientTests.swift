@@ -312,8 +312,7 @@ private final class StartupCrashReportingMock: CrashReporting {
     func purgePendingCrashReport() throws {}
     func hasPendingCrashes() -> Bool { return false }
     func enableCrashReporting() throws { enableCalls += 1 }
-    func signalContext(_ mutableContext: inout SignalContext) {}
-    func setCustomData(data: Data) {}
+    func publishScope(attributes: Attributes, attachments: Attachments) {}
 }
 
 private final class ShutdownDispatchingSpy: Dispatching {

@@ -518,8 +518,7 @@ private final class OomCrashReportingStub: CrashReporting {
     func purgePendingCrashReport() throws {}
     func hasPendingCrashes() -> Bool { return false }
     func enableCrashReporting() throws {}
-    func signalContext(_ mutableContext: inout SignalContext) {}
-    func setCustomData(data: Data) {}
+    func publishScope(attributes: Attributes, attachments: Attachments) {}
 }
 
 private final class OomFinalizationBarrier {

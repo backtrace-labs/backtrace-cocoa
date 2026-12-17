@@ -66,48 +66,55 @@ import Foundation
     private var breadcrumbTypes: [BacktraceBreadcrumbType]?
     private(set) var isBreadcrumbsEnabled: Bool = false
     private let lifecycleLock = NSRecursiveLock()
+    var scopeDidChange: (() -> Void)?
     private var shutdownRequested = false
     private var retainedShutdownObserver: BacktraceNotificationObserver?
 
     public func enableBreadcrumbs(_ breadcrumbSettings: BacktraceBreadcrumbSettings = BacktraceBreadcrumbSettings()) {
         lifecycleLock.lock()
-        defer { lifecycleLock.unlock() }
-        guard !shutdownRequested else { return }
+        guard !shutdownRequested else {
+            lifecycleLock.unlock()
+            return
+        }
         do {
-            self.breadcrumbLevel = breadcrumbSettings.breadcrumbLevel
-            self.breadcrumbTypes = breadcrumbSettings.breadcrumbTypes
-            self.breadcrumbsLogManager = try BacktraceBreadcrumbsLogManager(breadcrumbSettings: breadcrumbSettings)
-            if breadcrumbSettings.breadcrumbTypes.contains(where: { $0.rawValue == BacktraceBreadcrumbType.system.rawValue }) {
+            let manager = try BacktraceBreadcrumbsLogManager(breadcrumbSettings: breadcrumbSettings)
+            backtraceNotificationObserver?.disableNotificationObserver()
+            backtraceNotificationObserver = nil
+            breadcrumbLevel = breadcrumbSettings.breadcrumbLevel
+            breadcrumbTypes = breadcrumbSettings.breadcrumbTypes
+            breadcrumbsLogManager = manager
+            isBreadcrumbsEnabled = true
+            if breadcrumbSettings.breadcrumbTypes.contains(.system) {
                 backtraceNotificationObserver = BacktraceNotificationObserver(breadcrumbs: self)
                 backtraceNotificationObserver?.enableNotificationObserver()
             }
-
-            try BreadcrumbsInfo.breadcrumbFile = breadcrumbSettings.getBreadcrumbLogPath()
-
-            isBreadcrumbsEnabled = true
-            _ = addBreadcrumb("Breadcrumbs enabled.", type: .system)
+            if allowBreadcrumbsToAdd(.info) {
+                _ = manager.addBreadcrumb("Breadcrumbs enabled.", attributes: nil, type: .system, level: .info)
+            }
         } catch {
-            BacktraceLogger.warning("\(error.localizedDescription) \nWhen enabling breadcrumbs, breadcrumbs is disabled")
-            // disable breadcrumbs, to not leave the class half initialized (errors can be thrown from various dependencies)
-            disableBreadcrumbs()
+            disableLocked()
+            BacktraceLogger.warning("Could not enable breadcrumb collection.")
         }
+        lifecycleLock.unlock()
+        scopeDidChange?()
     }
 
     public func disableBreadcrumbs() {
         lifecycleLock.lock()
-        defer { lifecycleLock.unlock() }
-        self.isBreadcrumbsEnabled = false
-        self.backtraceNotificationObserver?.disableNotificationObserver()
-        self.backtraceNotificationObserver = nil
-        self.breadcrumbsLogManager = nil
-        self.breadcrumbTypes = nil
-        self.breadcrumbLevel = nil
+        let changed = isBreadcrumbsEnabled
+        if changed { disableLocked() }
+        lifecycleLock.unlock()
+        if changed { scopeDidChange?() }
+    }
 
-        // Remove breadcrumbs attachment
-        BreadcrumbsInfo.breadcrumbFile = nil
-
-        // Remove currentBreadcrumbsId, which prevents it from being added to reports
-        BreadcrumbsInfo.currentBreadcrumbsId = nil
+    private func disableLocked() {
+        isBreadcrumbsEnabled = false
+        backtraceNotificationObserver?.disableNotificationObserver()
+        backtraceNotificationObserver = nil
+        breadcrumbsLogManager = nil
+        breadcrumbTypes = nil
+        breadcrumbLevel = nil
+        BreadcrumbsInfo.update(id: nil, file: nil)
     }
 
     public func addBreadcrumb(_ message: String,
@@ -115,12 +122,11 @@ import Foundation
                        type: BacktraceBreadcrumbType = BacktraceBreadcrumbType.manual,
                        level: BacktraceBreadcrumbLevel = BacktraceBreadcrumbLevel.info) -> Bool {
         lifecycleLock.lock()
-        defer { lifecycleLock.unlock() }
-        guard !shutdownRequested else { return false }
-        if let breadcrumbsLogManager = breadcrumbsLogManager, allowBreadcrumbsToAdd(level) {
-            return breadcrumbsLogManager.addBreadcrumb(message, attributes: attributes, type: type, level: level)
-        }
-        return false
+        let added = !shutdownRequested && allowBreadcrumbsToAdd(level)
+            && breadcrumbsLogManager?.addBreadcrumb(message, attributes: attributes, type: type, level: level) == true
+        lifecycleLock.unlock()
+        if added { scopeDidChange?() }
+        return added
     }
 
     func allowBreadcrumbsToAdd(_ level: BacktraceBreadcrumbLevel) -> Bool {
@@ -133,9 +139,10 @@ import Foundation
 
     public func clear() -> Bool {
         lifecycleLock.lock()
-        defer { lifecycleLock.unlock() }
-        guard !shutdownRequested else { return false }
-        return breadcrumbsLogManager?.clear() ?? false
+        let cleared = !shutdownRequested && breadcrumbsLogManager?.clear() == true
+        lifecycleLock.unlock()
+        if cleared { scopeDidChange?() }
+        return cleared
     }
 
     public var getCurrentBreadcrumbId: Int? {
@@ -163,7 +170,9 @@ import Foundation
         // Some platform notification APIs use an unretained callback context.
         // Keep the stopped observer tree alive with the process-lifetime bridge client so an already-running callback cannot dereference released memory after Disable.
         retainedShutdownObserver = backtraceNotificationObserver
-        disableBreadcrumbs()
+        let changed = isBreadcrumbsEnabled
+        if changed { disableLocked() }
         lifecycleLock.unlock()
+        if changed { scopeDidChange?() }
     }
 }

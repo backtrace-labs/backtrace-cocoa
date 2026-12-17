@@ -9,7 +9,7 @@ import Foundation
         self.backtraceBreadcrumbFile = try BacktraceBreadcrumbFile(breadcrumbSettings)
 
         self.breadcrumbId = Date().millisecondsSince1970
-        BreadcrumbsInfo.currentBreadcrumbsId = breadcrumbId
+        BreadcrumbsInfo.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
 
         super.init()
     }
@@ -18,25 +18,25 @@ import Foundation
                        attributes: [String: String]? = nil,
                        type: BacktraceBreadcrumbType,
                        level: BacktraceBreadcrumbLevel) -> Bool {
-        breadcrumbId += 1
-        BreadcrumbsInfo.currentBreadcrumbsId = breadcrumbId
-
         let time = Date().millisecondsSince1970
         var breadcrumb: [String: Any] = ["timestamp": time,
-                                         "id": breadcrumbId,
+                                         "id": breadcrumbId + 1,
                                          "level": level.description,
                                          "type": type.description,
                                          "message": message]
         breadcrumb["attributes"] = attributes
 
-        return backtraceBreadcrumbFile.addBreadcrumb(breadcrumb)
+        guard backtraceBreadcrumbFile.addBreadcrumb(breadcrumb) else { return false }
+        breadcrumbId += 1
+        BreadcrumbsInfo.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
+        return true
     }
 
     func clear() -> Bool {
         let result = backtraceBreadcrumbFile.clear()
         if result {
             breadcrumbId = Date().millisecondsSince1970
-            BreadcrumbsInfo.currentBreadcrumbsId = breadcrumbId
+            BreadcrumbsInfo.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
         }
         return result
     }

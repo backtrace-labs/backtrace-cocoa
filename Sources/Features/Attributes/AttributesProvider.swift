@@ -14,6 +14,15 @@ extension AttributesSource {
 
 final class AttributesProvider {
 
+    // The reporter and low-memory watcher share the provider and its lazy defaults.
+    let scopeLock = NSRecursiveLock()
+
+    func reportScope() -> (attributes: Attributes, attachments: Attachments) {
+        scopeLock.lock()
+        defer { scopeLock.unlock() }
+        return (allAttributes, allAttachments)
+    }
+
     // attributes can be modified on runtime
     var attributes: Attributes = [:]
     var attachments: Attachments = []

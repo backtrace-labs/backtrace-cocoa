@@ -10,7 +10,7 @@ enum BacktraceBreadcrumbFileError: Error {
     private let maximumIndividualBreadcrumbSize: Int
     private let maxQueueFileSizeBytes: Int
     private let queue: Queue<BreadcrumbRecord>
-    private let breadcrumbLogURL: URL
+    let breadcrumbLogURL: URL
     private let dispatchQueue = DispatchQueue(label: "io.backtrace.BacktraceBreadcrumbFile@\(UUID().uuidString)")
 
     public init(_ breadcrumbSettings: BacktraceBreadcrumbSettings) throws {
@@ -38,59 +38,39 @@ enum BacktraceBreadcrumbFileError: Error {
                 "Discarding breadcrumb that was larger than the maximum specified (\(maximumIndividualBreadcrumbSize).")
             return false
         }
-        dispatchQueue.sync {
-            let queueBreadcrumb = BreadcrumbRecord(size: breadcrumbSize, json: breadcrumbJsonString)
-            queue.enqueue(queueBreadcrumb)
-            let queuedBreadcrumbs = queue.allElements()
-            let queueSize = queue.count
-            var breadcrumbsArray = [String]()
-            var size = 0
-            for index in (0..<queueSize).reversed() {
-                guard index < queuedBreadcrumbs.count else {
-                    continue
-                }
-                let queueBreadcrumb = queuedBreadcrumbs[index]
-                let breadcrumbSize = queueBreadcrumb.size
-                // Pop last element if size is greater than maxQueueFileSizeBytes
-                if size + breadcrumbSize > maxQueueFileSizeBytes && !queue.isEmpty {
-                    queue.removeSubrange(range: (0...index))
-                    break
-                }
-                let breadcrumbJsonData = queueBreadcrumb.json
-                breadcrumbsArray.append(breadcrumbJsonData)
-                size += breadcrumbSize
+        return dispatchQueue.sync {
+            let entry = BreadcrumbRecord(size: breadcrumbSize, json: breadcrumbJsonString)
+            let entries = queue.allElements() + [entry]
+            // Build the bounded image first. A failed write must not change the in-memory history.
+            var size = 2 // JSON brackets
+            var retained = [String]()
+            for record in entries.reversed() {
+                size += record.size + (retained.isEmpty ? 0 : 1)
+                guard size <= maxQueueFileSizeBytes else { break }
+                retained.append(record.json)
             }
-            let breadcrumbString = "[\(breadcrumbsArray.joined(separator: ","))]"
-            writeBreadcrumbToLogFile(breadcrumb: breadcrumbString, at: self.breadcrumbLogURL)
+            guard !retained.isEmpty, write("[\(retained.joined(separator: ","))]") else { return false }
+            let removed = entries.count - retained.count
+            if removed > 0 { queue.removeSubrange(range: 0...(removed - 1)) }
+            queue.enqueue(entry)
+            return true
         }
-
-        return true
     }
 
     func clear() -> Bool {
-        dispatchQueue.sync {
+        return dispatchQueue.sync {
+            guard write("") else { return false }
             queue.clear()
-            clearBreadcrumbLogFile(at:self.breadcrumbLogURL)
-        }
-        return true
-    }
-}
-
-extension BacktraceBreadcrumbFile {
-    
-    func writeBreadcrumbToLogFile(breadcrumb: String, at breadcrumbLogURL: URL) {
-        do {
-            try breadcrumb.write(to: breadcrumbLogURL, atomically: true, encoding: .utf8)
-        } catch {
-            BacktraceLogger.warning("Error writing breadcrumb to log file at: \(breadcrumbLogURL) - \(error.localizedDescription)")
+            return true
         }
     }
 
-    func clearBreadcrumbLogFile(at breadcrumbLogURL: URL) {
+    private func write(_ contents: String) -> Bool {
         do {
-            try "".write(to: breadcrumbLogURL, atomically: false, encoding: .utf8)
+            try contents.write(to: breadcrumbLogURL, atomically: true, encoding: .utf8)
+            return true
         } catch {
-            BacktraceLogger.warning("Error clearing breadcrumb log file at: \(breadcrumbLogURL) - \(error.localizedDescription)")
+            return false
         }
     }
 }

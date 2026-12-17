@@ -302,6 +302,7 @@ protocol PersistentStorable: AnyObject {
     var reportData: Data { get }
     var attachmentPaths: [String] { get set }
     var attributes: Attributes { get set }
+    var hasPreparedAttributes: Bool { get }
     var pendingMetadataFilePaths: [String] { get set }
     /// Stable Core Data identity for a materialized persisted snapshot.
     /// Live reports have no identity until a later repository fetch.
@@ -784,11 +785,14 @@ extension PersistentRepository: Repository {
             storedAttachments = candidateAttachments
         }
 
-        var persistedAttributes = (try? AttributesStorage.retrieve(
-            fileName: resource.identifier.uuidString,
-            directoryUrl: metadataDirectoryUrl
-        )) ?? [:]
-        persistedAttributes += resource.attributes
+        // Reingesting a pending crash can supply fewer sidecars.
+        // Keep durable fields unless the handled-report filter explicitly replaced the entire set (including with [:]).
+        var persistedAttributes = resource.attributes
+        if !resource.hasPreparedAttributes, existingSnapshot != nil,
+           let previous = try? AttributesStorage.retrieve(fileName: resource.identifier.uuidString,
+                                                          directoryUrl: metadataDirectoryUrl) {
+            persistedAttributes = previous + persistedAttributes
+        }
         if isPendingCrash {
             let sanitized = propertyListSafeAttributes(persistedAttributes)
             persistedAttributes = sanitized.attributes
