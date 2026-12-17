@@ -48,8 +48,10 @@ extension BacktraceCredentials {
             throw BacktraceUrlParsingError.invalidInput(url.debugDescription)
         }
 
-        if host.contains(backtraceSubmitPath) {
-            return url.pathComponents[1]
+        if host.lowercased() == backtraceSubmitPath {
+            let path = url.pathComponents.filter { $0 != "/" }
+            guard path.count >= 2 else { throw BacktraceUrlParsingError.invalidInput("missing_universe") }
+            return path[0]
         } else {
             guard let universeSubstring = host.split(separator: ".").first else {
                 throw BacktraceUrlParsingError.invalidInput(url.debugDescription)
@@ -68,8 +70,10 @@ extension BacktraceCredentials {
                 throw BacktraceUrlParsingError.invalidInput(url.debugDescription)
             }
 
-            if host.contains(backtraceSubmitPath) {
-                return url.pathComponents[2]
+            if host.lowercased() == backtraceSubmitPath {
+                let path = url.pathComponents.filter { $0 != "/" }
+                guard path.count >= 2 else { throw BacktraceUrlParsingError.invalidInput("missing_token") }
+                return path[1]
             } else {
                 let tokenKey = "token"
                 let components = URLComponents(url: url, resolvingAgainstBaseURL: false)

@@ -4,6 +4,34 @@ import Nimble
 import Quick
 @testable import Backtrace
 
+private final class StartupMetricProtocol: URLProtocol {
+    static let lock = NSLock()
+    private static var counts = [0, 0]
+    static func reset() { lock.lock(); counts = [0, 0]; lock.unlock() }
+    static func count(_ index: Int) -> Int { lock.lock(); defer { lock.unlock() }; return counts[index] }
+    private static func record(_ index: Int) { lock.lock(); counts[index] += 1; lock.unlock() }
+    static var configuration: URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StartupMetricProtocol.self]
+        return config
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        if url.path.contains("/hold/") {
+            Self.record(0)
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {
+        if request.url?.path.contains("/hold/") == true { Self.record(1) }
+    }
+}
+
 final class BacktraceMetricsTests: QuickSpec {
 
     // swiftlint:disable:next function_body_length
@@ -11,7 +39,7 @@ final class BacktraceMetricsTests: QuickSpec {
         describe("Backtrace Metrics") {
             let urlSession = URLSessionMock()
             urlSession.response = MockOkResponse()
-            let credentials = BacktraceCredentials(endpoint: URL(string: "https://yourteam.backtrace.io")!, token: "")
+            let credentials = BacktraceCredentials(endpoint: URL(string: "https://yourteam.backtrace.io")!, token: "local-test-token")
             let backtraceApi = BacktraceApi(credentials: credentials, session: urlSession, reportsPerMin: 30)
 
             let summedEventName = "view-changed"
@@ -23,15 +51,20 @@ final class BacktraceMetricsTests: QuickSpec {
             context("Events operation") {
                 
                 beforeEach {
-                    metrics = BacktraceMetrics(api: backtraceApi)
+                    metrics = BacktraceMetrics(api: backtraceApi, httpConfiguration: StartupMetricProtocol.configuration)
                 }
                 
+                afterEach {
+                    metrics?.shutdownForNativeBridge()
+                    metrics = nil
+                }
+
                 it("clears the summed event after enabling") {
                     metrics?.enable(settings: BacktraceMetricsSettings())
                     
                     metrics?.clearSummedEvents()
                     
-                    guard let summedEvents = metrics?.getSummedEvents() else { return }
+                    let summedEvents = try XCTUnwrap(metrics?.getSummedEvents())
                     
                     expect { summedEvents.count }.to(equal(0))
                 }
@@ -39,17 +72,16 @@ final class BacktraceMetricsTests: QuickSpec {
                 it("can add and store summed event") {
                     metrics?.enable(settings: BacktraceMetricsSettings())
 
-                    // Enabling metrics sends and clears startup summed events asynchronously.
-                    // Wait for that work to finish before exercising a newly added event.
-                    expect { metrics?.getSummedEvents().count }.toEventually(
-                        equal(0),
+                    // An empty queue alone can still have a startup request in flight.
+                    expect { metrics?.acceptedBatchCount }.toEventually(
+                        equal(2),
                         timeout: .seconds(10),
                         pollInterval: .milliseconds(10)
                     )
                     
                     metrics?.addSummedEvent(name: summedEventName)
                     
-                    guard let summedEvents = metrics?.getSummedEvents() as? [SummedEvent] else { return }
+                    let summedEvents = try XCTUnwrap(metrics?.getSummedEvents() as? [SummedEvent])
                     
                     let filteredEvents = summedEvents.filter { event in
                         return event.name == summedEventName
@@ -59,10 +91,16 @@ final class BacktraceMetricsTests: QuickSpec {
                 }
                 
                 it("can add and store application launch event") {
-                    // BacktraceMetrics.enable sends and clears this event asynchronously, so
-                    // verify its creation at the container boundary without racing the sender.
-                    let container = BacktraceMetricsContainer(settings: BacktraceMetricsSettings())
-                    let summedEvents = container.getSummedEventsPayload().events
+                    let queue = DispatchQueue(label: "backtrace.metrics.launch.tests")
+                    queue.suspend()
+                    let subject = BacktraceMetrics(api: backtraceApi, senderQueue: queue,
+                                                   httpConfiguration: StartupMetricProtocol.configuration)
+                    defer {
+                        subject.shutdownForNativeBridge()
+                        queue.resume()
+                    }
+                    subject.enable(settings: BacktraceMetricsSettings())
+                    let summedEvents = try XCTUnwrap(subject.getSummedEvents() as? [SummedEvent])
                     
                     let filteredEvents = summedEvents.filter { event in
                         return event.name == applicationLaunchEventName
@@ -75,7 +113,7 @@ final class BacktraceMetricsTests: QuickSpec {
                     
                     metrics?.enable(settings: BacktraceMetricsSettings())
                     
-                    guard let uniqueEvents = metrics?.getUniqueEvents() as? [UniqueEvent] else { return }
+                    let uniqueEvents = try XCTUnwrap(metrics?.getUniqueEvents() as? [UniqueEvent])
                     
                     let filteredEvents = uniqueEvents.filter { event in
                         return event.name.contains(uniqueEventName)
@@ -85,7 +123,7 @@ final class BacktraceMetricsTests: QuickSpec {
                 }
 
                 it("replaces and stops the previous startup sender when enabled again") {
-                    let replacementMetrics = BacktraceMetrics(api: backtraceApi)
+                    let replacementMetrics = BacktraceMetrics(api: backtraceApi, httpConfiguration: StartupMetricProtocol.configuration)
 
                     replacementMetrics.enable(settings: BacktraceMetricsSettings())
                     replacementMetrics.enable(settings: BacktraceMetricsSettings())
@@ -98,22 +136,16 @@ final class BacktraceMetricsTests: QuickSpec {
                 }
 
                 it("cancels in-flight startup metrics and rejects future work after native shutdown") {
-                    let session = HangingURLSession()
-                    let api = BacktraceApi(credentials: credentials, session: session, reportsPerMin: 30)
-                    let senderQueue = DispatchQueue(label: "backtrace.metrics.shutdown.tests",
-                                                    qos: .userInitiated)
-                    let shutdownMetrics = BacktraceMetrics(api: api,
-                                                           senderQueue: senderQueue)
-                    shutdownMetrics.enable(settings: BacktraceMetricsSettings())
-                    senderQueue.sync {}
-
-                    expect(session.requestCount).to(equal(2))
-                    expect(session.startedCount).to(equal(2))
-
+                    StartupMetricProtocol.reset()
+                    let senderQueue = DispatchQueue(label: "backtrace.metrics.shutdown.tests")
+                    let shutdownMetrics = BacktraceMetrics(api: backtraceApi, senderQueue: senderQueue,
+                                                           httpConfiguration: StartupMetricProtocol.configuration)
+                    let settings = BacktraceMetricsSettings()
+                    settings.customSubmissionUrl = "https://metrics.test.invalid/hold/"
+                    shutdownMetrics.enable(settings: settings)
+                    expect { StartupMetricProtocol.count(0) }.toEventually(equal(2))
                     shutdownMetrics.shutdownForNativeBridge()
-                    api.shutdown()
-
-                    expect(session.cancellationCount).to(equal(2))
+                    expect { StartupMetricProtocol.count(1) }.toEventually(equal(2))
                     shutdownMetrics.addUniqueEvent(name: "ignored-after-shutdown")
                     shutdownMetrics.addSummedEvent(name: "ignored-after-shutdown")
                     expect(shutdownMetrics.isShutdown).to(beTrue())
@@ -133,14 +165,8 @@ final class BacktraceMetricsTests: QuickSpec {
                     BacktraceLogger.setDestinations([destination])
                     defer { BacktraceLogger.setDestinations(previousDestinations) }
 
-                    // Keep the facade alive until both queued startup events exercise the
-                    // redacted error path; production BacktraceClient owns this lifetime.
-                    let senderQueue = DispatchQueue(label: "backtrace.metrics.logging.tests",
-                                                    qos: .userInitiated)
-                    let invalidMetrics = BacktraceMetrics(api: invalidApi,
-                                                          senderQueue: senderQueue)
-                    invalidMetrics.enable(settings: BacktraceMetricsSettings())
-                    senderQueue.sync {}
+                    let invalidMetrics = BacktraceMetrics(api: invalidApi, httpConfiguration: StartupMetricProtocol.configuration)
+                    expect(invalidMetrics.enable(settings: BacktraceMetricsSettings(), attributes: [:])).to(beFalse())
 
                     let messages = destination.messages
                     expect(messages.filter {
