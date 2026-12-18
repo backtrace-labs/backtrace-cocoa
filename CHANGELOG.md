@@ -1,5 +1,11 @@
 # Backtrace Cocoa Release Notes
 
+## Unreleased
+
+- Moves the example apps, tests, and framework builds to Swift Package Manager and removes the podspec. Projects that reference the podspec by Git URL or local path must migrate before updating.
+- Includes `BacktraceCrashExceptionApplication` in the macOS Swift package.
+- Deprecates CocoaPods distribution of Backtrace. Existing versions remain available on trunk. Use Swift Package Manager or the XCFrameworks on [GitHub Releases](https://github.com/backtrace-labs/backtrace-cocoa/releases) for updates.
+
 ## Version 2.2.1
 
 - Fixes multipart report upload encoding: the request body now ends with the closing boundary delimiter, and double quotes and backslashes in attribute names and attachment filenames are escaped in the `Content-Disposition` headers. ([#181](https://github.com/backtrace-labs/backtrace-cocoa/pull/181))

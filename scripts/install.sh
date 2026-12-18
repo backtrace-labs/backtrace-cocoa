@@ -1,12 +1,12 @@
 #!/bin/bash
-set -o errexit # make your script exit when a command fails
-set -o pipefail # to exit when the status of the last command that threw a non-zero exit code is returned
-set -o nounset # to exit when your script tries to use undeclared variables
-set -o xtrace # to trace what gets executed. Useful for debugging
+set -euo pipefail
 
-# This verifies if all dependencies are installed, especially when running on Github Actions 
-if ! pod --version || ! swiftlint --version || ! fastlane --version; then
-   brew bundle --no-upgrade || true
+cd "$(dirname "$0")/.."
+if ! command -v swiftlint >/dev/null || ! command -v fastlane >/dev/null; then
+    brew bundle --no-upgrade
 fi
 
-pod install
+xcodebuild -resolvePackageDependencies \
+    -workspace Backtrace.xcworkspace \
+    -scheme Backtrace-iOS-lib \
+    -onlyUsePackageVersionsFromResolvedFile

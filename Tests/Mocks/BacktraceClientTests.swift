@@ -223,7 +223,8 @@ final class BacktraceClientTests: QuickSpec {
 
                     expect(session.started.wait(timeout: .now() + .seconds(2))).to(equal(.success))
                     let shutdownReturned = DispatchSemaphore(value: 0)
-                    DispatchQueue.global().async {
+                    // The mock completes inline in cancel(), so match the waiting sender's QoS.
+                    DispatchQueue.global(qos: .userInitiated).async {
                         client.shutdownForNativeBridge()
                         shutdownReturned.signal()
                     }

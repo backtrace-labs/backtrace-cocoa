@@ -1,3 +1,4 @@
+#if !os(tvOS)
 // swiftlint:disable function_body_length
 import XCTest
 import Nimble
@@ -642,3 +643,4 @@ final class BacktraceBreadcrumbTests: QuickSpec {
         return { $0.isEmpty ? 0 : $0.count - 1 }( str.components(separatedBy: substr))
     }
 }
+#endif

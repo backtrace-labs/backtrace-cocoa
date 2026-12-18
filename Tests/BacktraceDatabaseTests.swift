@@ -1,3 +1,4 @@
+import Foundation
 import Nimble
 import Quick
 import XCTest
@@ -5,9 +6,6 @@ import CoreData
 @testable import Backtrace
 #if canImport(Darwin)
 import Darwin
-#endif
-#if SWIFT_PACKAGE
-import Foundation
 #endif
 
 // Repository migration, file ownership, and cross-process cases share one serial on-disk spec.
@@ -1798,7 +1796,6 @@ final class BacktraceDatabaseTests: QuickSpec {
                             isDirectory: true
                         )
                     let settings = BacktraceDatabaseSettings()
-                    settings.maxRecordCount = 1
                     let livenessLock = NSLock()
                     var ownerIsAlive = true
                     var recoveringRepository: PersistentRepository<BacktraceReport>!
@@ -1826,6 +1823,9 @@ final class BacktraceDatabaseTests: QuickSpec {
                     try recoveringRepository.save(survivor)
                     expect(try recoveringRepository.countResources()).to(equal(2))
 
+                    // Only claim recovery should schedule eviction. Earlier cleanup could remove
+                    // the survivor while the abandoned report is still protected.
+                    settings.maxRecordCount = 1
                     livenessLock.lock()
                     ownerIsAlive = false
                     livenessLock.unlock()

@@ -34,33 +34,31 @@ class ValidateReleaseVersionTests(unittest.TestCase):
             RELEASE_SOURCE_VERSION_SCRIPT.read_bytes()
         )
         self.release_source_version_script.chmod(0o755)
-        self.write_sources("9.8.7", "9.8.7", "9.8.7")
+        self.attributes = attributes / "DefaultAttributes.swift"
+        self.write_sources("9.8.7", "9.8.7")
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
 
     def write_sources(
         self,
-        podspec_version: str,
         agent_version: str,
         changelog_version: str,
         *,
         older_changelog_version: str | None = None,
         xcode_versions: tuple[str, ...] | None = None,
     ) -> None:
-        (self.root / "Backtrace.podspec").write_text(
-            f'Pod::Spec.new do |s|\n  s.version = "{podspec_version}"\nend\n',
-            encoding="utf-8",
-        )
-        (self.root / "Sources" / "Features" / "Attributes" / "DefaultAttributes.swift").write_text(
-            f'struct LibInfo {{\n    var backtraceVersion = "{agent_version}"\n}}\n',
+        self.attributes.write_text(
+            "struct LibInfo: AttributesSource {\n"
+            f'    var backtraceVersion = "{agent_version}"\n'
+            "}\n",
             encoding="utf-8",
         )
         changelog = f"# Release notes\n\n## Version {changelog_version}\n\n- Current.\n"
         if older_changelog_version is not None:
             changelog += f"\n## Version {older_changelog_version}\n\n- Older.\n"
         (self.root / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
-        configured_versions = xcode_versions or (podspec_version,)
+        configured_versions = xcode_versions or (agent_version,)
         project = "\n".join(
             f"MARKETING_VERSION = {version};" for version in configured_versions
         )
@@ -99,22 +97,23 @@ class ValidateReleaseVersionTests(unittest.TestCase):
             check=False,
         )
 
-    def test_resolves_the_current_version_from_the_podspec(self) -> None:
+    def test_resolves_the_current_version_from_lib_info(self) -> None:
+        self.write_sources("9.8.7", "9.8.6", xcode_versions=("9.8.5",))
         result = self.current_version()
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "9.8.7")
 
-    def test_rejects_a_podspec_without_a_version(self) -> None:
-        (self.root / "Backtrace.podspec").write_text(
-            "Pod::Spec.new do |s|\nend\n",
+    def test_rejects_a_missing_lib_info_version(self) -> None:
+        self.attributes.write_text(
+            'struct LibInfo {\n    // var backtraceVersion = "9.8.7"\n}\n'
+            'struct Other {\n    var backtraceVersion = "9.8.7"\n}\n',
             encoding="utf-8",
         )
 
-        result = self.current_version()
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Backtrace.podspec version not found", result.stderr)
+        for result in (self.current_version(), self.validate("9.8.7")):
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("LibInfo.backtraceVersion not found", result.stderr)
 
     def test_resolves_stable_and_release_candidate_tags_to_source_version(
         self,
@@ -173,16 +172,8 @@ class ValidateReleaseVersionTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("invalid release version", result.stderr)
 
-    def test_rejects_a_podspec_version_mismatch(self) -> None:
-        self.write_sources("9.8.6", "9.8.7", "9.8.7")
-
-        result = self.validate("9.8.7")
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("source=Backtrace.podspec value=9.8.6", result.stderr)
-
     def test_rejects_an_agent_version_mismatch(self) -> None:
-        self.write_sources("9.8.7", "9.8.6", "9.8.7")
+        self.write_sources("9.8.6", "9.8.7", xcode_versions=("9.8.7",))
 
         result = self.validate("9.8.7")
 
@@ -191,7 +182,6 @@ class ValidateReleaseVersionTests(unittest.TestCase):
 
     def test_rejects_a_current_changelog_version_mismatch(self) -> None:
         self.write_sources(
-            "9.8.7",
             "9.8.7",
             "9.8.6",
             older_changelog_version="9.8.7",
@@ -212,7 +202,6 @@ class ValidateReleaseVersionTests(unittest.TestCase):
 
     def test_rejects_an_xcode_marketing_version_mismatch(self) -> None:
         self.write_sources(
-            "9.8.7",
             "9.8.7",
             "9.8.7",
             xcode_versions=("9.8.7", "9.8.6"),

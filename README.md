@@ -3,49 +3,55 @@
 <p align="center">
     <img src="https://img.shields.io/badge/platform-iOS%2013%2B%20%7C%20tvOS%2013%2B%20%7C%20macOS%2012%2B-blue.svg" alt="Supported platforms"/>
     <a href="https://masterer.apple.com/swift"><img src="https://img.shields.io/badge/language-swift%205%20%7C%20objective--c-brigthgreen.svg" alt="Supported languages" /></a>
-    <a href="https://cocoapods.org/pods/Backtrace"><img src="https://img.shields.io/cocoapods/v/Backtrace.svg?style=flat" alt="CocoaPods compatible" /></a>
     <img src="http://img.shields.io/badge/license-MIT-lightgrey.svg?style=flat" alt="License: MIT" />
     <img src="https://github.com/backtrace-labs/backtrace-cocoa/actions/workflows/test.yml/badge.svg" alt="Build Status" />
 </p>
 
 Backtrace's integration with iOS, macOS, and tvOS applications allows you to capture and report handled and unhandled exceptions so you can prioritize and debug software errors.
 
-## Installation 
+## Installation
 
-You can use this SDK through either Swift Package Manager or CocoaPods. The SPM package can be integrated directly within Xcode or by editing your package's Package.swift file.<br>
-Choose one of the following integration methods.
+We recommend Swift Package Manager. You can also download prebuilt XCFrameworks.
 
-### Via Xcode
-1. In **File > Add Packages**, search for and add `https://github.com/backtrace-labs/backtrace-cocoa.git`
-2. Verify your project **Package Dependencies** list backtrace-cocoa.
-3. Add Backtrace to your target’s **Frameworks, Libraries, and Embedded Content**.
+> **The `Backtrace` pod is deprecated.** [CocoaPods trunk is read-only](https://blog.cocoapods.org/Future-of-Xcodeproj/). Existing releases stay available on trunk. New releases omit the podspec, so projects that load it from Git or a local path must migrate before upgrading.
+>
+> Remove `Backtrace` from your `Podfile` and run `pod install` in that directory. Then add Backtrace to each affected target using one of the methods below.
 
-### Via Package.swift
-Add this dependency to your `Package.swift` file:
+### Swift Package Manager in Xcode
+
+1. In Xcode, choose **File > Add Package Dependency**.
+2. Enter `https://github.com/backtrace-labs/backtrace-cocoa.git` and select a version.
+3. Add the `Backtrace` library product to your app target.
+
+### Swift Package Manager in `Package.swift`
+
+Add the package to the top-level `dependencies` array in `Package.swift`.
+
+```swift
+.package(url: "https://github.com/backtrace-labs/backtrace-cocoa.git", from: "2.2.1")
 ```
-.package(url: "https://github.com/backtrace-labs/backtrace-cocoa.git)
+
+Add the `Backtrace` product to your target's `dependencies` array.
+
+```swift
+.product(name: "Backtrace", package: "backtrace-cocoa")
 ```
 
-### Via CocoaPods
-Add the following to your `Podfile`:
-- Specify `use_frameworks!`.
-- Add the `Backtrace` pod:
+### Prebuilt XCFrameworks
 
-    ```
-    pod 'Backtrace'
-    ```
+The binary distribution supports iOS, macOS, Mac Catalyst, and tvOS.
 
-### Via Multiplatform Binary Framework Bundle
-1. Obtain and Unarchive [Backtrace](https://github.com/backtrace-labs/backtrace-cocoa/releases) binary frameworks
-2. Add Backtrace multiplatform binary framework bundle to your project using the method that best fits your workflow:
-    * Drag & drop `.framework` or `.xcframework` from Finder into Xcode's Project Navigator and check the Target Membership setting
-    * Using Swift Package Manager's `binaryTarget` flag
-    * Using CocoaPods's `vendored_frameworks` flag <br><br>
+1. Download the standard `Archive_XCFrameworks_<version>.tar.gz` archive from [GitHub Releases](https://github.com/backtrace-labs/backtrace-cocoa/releases) and extract it.
+2. Add `Backtrace.xcframework` and `PLCrashReporter/CrashReporter.xcframework` from the `frameworks` directory to your target in Xcode.
+3. Under **Frameworks, Libraries, and Embedded Content**, embed the dynamic `Backtrace.xcframework` and select **Do Not Embed** for the static `CrashReporter.xcframework`.
 
-   > **Note:**
-   > Backtrace multiplatform binary framework contains Mach-O 64-bit dynamic binaries for iOS, macOS, Mac Catalyst and tvOS.
-   > When adding Backtrace to your project, set `Frameworks, Libraries and Embedded Content` section to `Embed`.
-   > PLCrashReporter multiplatform binary framework contains static binaries, set `Frameworks, Libraries and Embedded Content` section to `Do Not Embed`.
+If you manage the binaries with Swift Package Manager, declare each XCFramework as a `binaryTarget`.
+
+## Building from source
+
+Open `Backtrace.xcworkspace` in Xcode. Swift Package Manager resolves the dependencies for the example apps, framework targets, and tests. Select an `Example-*` scheme to run an app or a `Backtrace-*-lib` scheme to run platform tests. Use `SwiftPMIntegration.xcworkspace` to test the package directly.
+
+For command-line tests, run `bash scripts/install.sh` to install the development tools and resolve packages, then `bash scripts/test.sh`. To build the standard and Unity XCFramework archives, run `bash scripts/xcframeworkgen.sh`. The script downloads and verifies the matching static CrashReporter XCFramework for binary consumers.
 
 ## Usage
 ### Swift

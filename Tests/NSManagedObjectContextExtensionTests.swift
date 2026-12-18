@@ -1,10 +1,8 @@
+import Foundation
 import Nimble
 import CoreData
 import Quick
 @testable import Backtrace
-#if SWIFT_PACKAGE
-import Foundation
-#endif
 
 private enum MockTestError: Error, Equatable {
     case somethingWentWrong
