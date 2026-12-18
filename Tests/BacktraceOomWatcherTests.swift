@@ -18,7 +18,7 @@ extension BacktraceOomWatcher {
 
 class BacktraceOomWatcherTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         describe("BacktraceOomWatcher") {
             var oomWatcher: BacktraceOomWatcher?
             let urlSession = URLSessionMock()

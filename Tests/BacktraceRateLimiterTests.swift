@@ -5,7 +5,7 @@ import Quick
 
 final class BacktraceRateLimiterTests: QuickSpec {
     // swiftlint:disable:next function_body_length
-    override func spec() {
+    override class func spec() {
         describe("Rate limiter") {
             context("given empty sent list") {
                 let rateLimiter = BacktraceRateLimiter(reportsPerMin: 3)

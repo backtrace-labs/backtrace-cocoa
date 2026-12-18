@@ -7,7 +7,7 @@ import Quick
 final class BacktraceFileManagerTests: QuickSpec {
 
     // swiftlint:disable function_body_length
-    override func spec() {
+    override class func spec() {
         describe("File manager") {
             describe("Excluding from backup") {
                 throwingContext("given non-existing") {
@@ -30,7 +30,7 @@ final class BacktraceFileManagerTests: QuickSpec {
 #if SWIFT_PACKAGE
                             guard let url = Bundle.module.url(forResource: "test", withExtension: "txt") else { fail(); return }
 #else
-                            let bundle = Bundle(for: type(of: self))
+                            let bundle = Bundle(for: self)
                             guard let path = bundle.path(forResource: "test", ofType: "txt") else { fail(); return }
                             let url = URL(fileURLWithPath: path)
 #endif
@@ -65,7 +65,7 @@ final class BacktraceFileManagerTests: QuickSpec {
 #if SWIFT_PACKAGE
                             guard let url = Bundle.module.url(forResource: "test", withExtension: "txt") else { fail(); return }
 #else
-                            let bundle = Bundle(for: type(of: self))
+                            let bundle = Bundle(for: self)
                             guard let path = bundle.path(forResource: "test", ofType: "txt") else { fail(); return }
                             let url = URL(fileURLWithPath: path)
 #endif

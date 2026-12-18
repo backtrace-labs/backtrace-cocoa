@@ -7,7 +7,7 @@ import Quick
 // swiftlint:disable:next type_body_length
 final class BacktraceReporterTests: QuickSpec {
     // swiftlint:disable function_body_length force_try
-    override func spec() {
+    override class func spec() {
         describe("Backtrace reporter") {
             let urlSession = URLSessionMock()
             let credentials =

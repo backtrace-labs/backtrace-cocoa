@@ -5,7 +5,7 @@ import CrashReporter
 
 final class BacktraceReporterThreadSpec: QuickSpec {
     
-    override func spec() {
+    override class func spec() {
         
         describe("Thread-aware live-report capture") {
             

@@ -83,7 +83,7 @@ private final class RepositoryFileLockProcess {
 final class BacktraceDatabaseTests: QuickSpec {
 
     // swiftlint:disable:next function_body_length cyclomatic_complexity
-    override func spec() {
+    override class func spec() {
         describe("Crash reporter") {
             throwingContext("given all dependencies and empty database") {
                 let crashReporter = BacktraceCrashReporter()

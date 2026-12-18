@@ -10,9 +10,9 @@ import Quick
 /** Module test, not unit test. Tests the entire breadcrumbs module */
 final class BacktraceBreadcrumbTests: QuickSpec {
 
-    let breadcrumbLogFileName = "bt-breadcrumbs-0"
+    static let breadcrumbLogFileName = "bt-breadcrumbs-0"
 
-    func breadcrumbLogPath(_ create: Bool) throws -> String {
+    static func breadcrumbLogPath(_ create: Bool) throws -> String {
         var fileURL = try FileManager.default.url(for: .documentDirectory,
                                                   in: .userDomainMask,
                                                   appropriateFor: nil,
@@ -21,7 +21,7 @@ final class BacktraceBreadcrumbTests: QuickSpec {
         return fileURL.path
     }
 
-    func readBreadcrumbText() -> String? {
+    static func readBreadcrumbText() -> String? {
         do {
             let path = try breadcrumbLogPath(true)
             let fileURL = URL(fileURLWithPath: path)
@@ -33,7 +33,7 @@ final class BacktraceBreadcrumbTests: QuickSpec {
     }
 
 // swiftlint:disable cyclomatic_complexity
-    override func spec() {
+    override class func spec() {
         describe("BreadcrumbsLogManager") {
             var manager: BacktraceBreadcrumbsLogManager?
             beforeEach {
@@ -636,7 +636,7 @@ final class BacktraceBreadcrumbTests: QuickSpec {
         }
     }
 
-    func countOccurrencesOfSubstring(str: String?, substr: String) -> Int {
+    static func countOccurrencesOfSubstring(str: String?, substr: String) -> Int {
         guard let str = str else {
             return 0
         }

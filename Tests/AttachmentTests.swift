@@ -6,7 +6,7 @@ import Quick
 
 final class AttachmentTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         describe("Attachments") {
             it("cannot be created from non-existing file") {
                 expect(Attachment(filePath: "")).to(beNil())
@@ -15,7 +15,7 @@ final class AttachmentTests: QuickSpec {
 #if SWIFT_PACKAGE
             let bundle = Bundle.module
 #else
-            let bundle = Bundle(for: type(of: self))
+            let bundle = Bundle(for: self)
 #endif
             let path = bundle.path(forResource: "test", ofType: "txt")
 
