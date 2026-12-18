@@ -2,6 +2,9 @@
 
 set -euo pipefail
 
+# shellcheck source=unity-macos-config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/unity-macos-config.sh"
+
 readonly REQUIRED_TAG="1.12.0"
 readonly REQUIRED_REVISION="8c61e5e38e9f737dd68512ed1ea5ab081244ad65"
 readonly PREFIX="BTUnity"
@@ -92,6 +95,7 @@ xcodebuild \
   "SYMROOT=$PRODUCTS" \
   "OBJROOT=$OBJECTS" \
   'ARCHS=arm64 x86_64' \
+  "MACOSX_DEPLOYMENT_TARGET=$BTUNITY_MACOS_DEPLOYMENT_TARGET" \
   ONLY_ACTIVE_ARCH=NO \
   CODE_SIGNING_ALLOWED=NO \
   COMPILER_INDEX_STORE_ENABLE=NO \

@@ -1796,7 +1796,6 @@ final class BacktraceDatabaseTests: QuickSpec {
                             isDirectory: true
                         )
                     let settings = BacktraceDatabaseSettings()
-                    settings.maxRecordCount = 1
                     let livenessLock = NSLock()
                     var ownerIsAlive = true
                     var recoveringRepository: PersistentRepository<BacktraceReport>!
@@ -1824,6 +1823,9 @@ final class BacktraceDatabaseTests: QuickSpec {
                     try recoveringRepository.save(survivor)
                     expect(try recoveringRepository.countResources()).to(equal(2))
 
+                    // Only claim recovery should schedule eviction. Earlier cleanup could remove
+                    // the survivor while the abandoned report is still protected.
+                    settings.maxRecordCount = 1
                     livenessLock.lock()
                     ownerIsAlive = false
                     livenessLock.unlock()
