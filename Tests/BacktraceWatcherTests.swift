@@ -9,7 +9,7 @@ import Quick
 // swiftlint:disable:next type_body_length
 final class BacktraceWatcherTests: QuickSpec {
     // swiftlint:disable function_body_length
-    override func spec() {
+    override class func spec() {
         describe("Watcher") {
             let dbSettings = BacktraceDatabaseSettings()
             let credentials = BacktraceCredentials(submissionUrl: URL(string: "https://yourteam.backtrace.io")!)

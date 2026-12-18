@@ -15,7 +15,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/microsoft/plcrashreporter.git", .exact("1.12.0")),
         .package(url: "https://github.com/Quick/Nimble.git", from: "10.0.0"),
-        .package(url: "https://github.com/Quick/Quick.git", from: "5.0.1")
+        .package(url: "https://github.com/Quick/Quick.git", from: "7.5.0")
     ],
     targets: [
         .target(

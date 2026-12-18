@@ -6,7 +6,7 @@ import Quick
 
 final class DispatcherTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         describe("Dispatcher") {
             let dispatcher = Dispatcher()
             var dispatched = false

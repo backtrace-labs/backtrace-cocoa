@@ -4,7 +4,7 @@ import Nimble
 @testable import CrashReporter
 
 final class CustomDirectoryBacktraceClientTests: QuickSpec {
-    override func spec() {
+    override class func spec() {
         
         describe("Custom crash directory") {
             
@@ -78,7 +78,7 @@ final class CustomDirectoryBacktraceClientTests: QuickSpec {
     
     // MARK: – Helpers
     
-    private func createCustomDirAndProtectionType() throws -> URL {
+    private static func createCustomDirAndProtectionType() throws -> URL {
         let baseURL = try FileManager.default.url(
             for: .libraryDirectory,
             in: .userDomainMask,

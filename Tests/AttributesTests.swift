@@ -6,7 +6,7 @@ import Quick
 
 final class AttributesTests: QuickSpec {
     // swiftlint:disable function_body_length
-    override func spec() {
+    override class func spec() {
         describe("Components") {
             it("sets processor info") {
                 let attributes = ProcessorInfo()

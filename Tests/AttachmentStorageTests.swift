@@ -6,7 +6,7 @@ import Quick
 
 final class AttachmentStorageTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         describe("AttachmentStorage") {
             it("can save attachments as a plist") {
                 var crashAttachments = Attachments()
@@ -57,7 +57,7 @@ final class AttachmentStorageTests: QuickSpec {
         }
     }
 
-    func createAFile() throws -> URL {
+    static func createAFile() throws -> URL {
         let fileName = "sample"
         let dirName = "directory"
         guard let libraryDirectoryUrl = try? FileManager.default.url(

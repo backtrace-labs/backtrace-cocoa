@@ -9,7 +9,7 @@ private enum MockTestError: Error, Equatable {
 }
 
 final class NSManagedObjectContextExtensionTests: QuickSpec {
-    override func spec() {
+    override class func spec() {
         describe("performAndWaitThrowing") {
             throwingContext("with an in-memory NSManagedObjectContext") {
                 var inMemoryContext: NSManagedObjectContext!
