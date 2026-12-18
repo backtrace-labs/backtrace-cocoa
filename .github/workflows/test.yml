@@ -70,25 +70,11 @@ jobs:
           xcode_version_output="$(xcodebuild -version)"
           test "${xcode_version_output%%$'\n'*}" = "Xcode 26.3"
       - name: Install dependencies
-        run: sh scripts/install.sh
+        run: bash scripts/install.sh
+      - name: Build example apps with the local Swift package
+        run: bash scripts/build-examples.sh ${{ matrix.platform }}
       - name: Run test
         run: fastlane ${{ matrix.platform }} tests
-
-  pod-lint:
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Verify pinned Xcode
-        run: |
-          xcode_version_output="$(xcodebuild -version)"
-          test "${xcode_version_output%%$'\n'*}" = "Xcode 26.3"
-      - name: Install dependencies
-        run: sh scripts/install.sh
-      - name: Run pod lib lint
-        run: pod lib lint --verbose --allow-warnings --sources='https://cdn.cocoapods.org/'
 
   unity-macos-bundle:
     name: Build and validate Unity macOS bundle

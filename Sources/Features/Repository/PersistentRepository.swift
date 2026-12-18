@@ -479,10 +479,8 @@ final class PersistentRepository<Resource: PersistentStorable> {
             throw RepositoryError
                 .persistentRepositoryInitError(details: "Couldn't find model url for name: \(momdName)")
         }
-        // Load the destination schema explicitly instead of trusting VersionInfo.plist's current version.
-        // PLCrashReporter also ships a generic Model.xcdatamodeld;
-        // some Xcode test builds temporarily synchronize that version group's v1 selection into this source tree while preparing CocoaPods test dependencies.
-        // Both versions remain packaged for lightweight migration, but repository state must always use the row-backed V2 schema.
+        // Both schemas ship for lightweight migration. Load V2 explicitly in case Xcode
+        // selects the older model when compiling the version group.
         let currentModelURL = modelDirectoryURL.appendingPathComponent("ModelV2.mom", isDirectory: false)
         BacktraceLogger.debug("Resolved Core Data model at: \(currentModelURL.path)")
         guard let managedObjectModel = NSManagedObjectModel(contentsOf: currentModelURL) else {

@@ -12,7 +12,7 @@ usage() {
   echo "" >&2
   echo "Environment:" >&2
   echo "  PLCRASHREPORTER_SOURCE_DIR  Verified PLCrashReporter 1.12.0 checkout" >&2
-  echo "  BACKTRACE_VERSION            Bundle version (default: Backtrace.podspec)" >&2
+  echo "  BACKTRACE_VERSION            Bundle version (default: LibInfo.backtraceVersion)" >&2
   echo "  BACKTRACE_BUILD_NUMBER       Bundle build number (default: 1)" >&2
   echo "  MACOS_SIGNING_IDENTITY       Signing identity (default: ad-hoc '-')" >&2
   echo "  KEEP_BUILD_ARTIFACTS=1       Preserve temporary build products" >&2
@@ -421,7 +421,7 @@ bash "$PREFIX_BUILDER" \
 
 readonly PRODUCTS="$WORK_ROOT/products"
 readonly DERIVED="$WORK_ROOT/derived"
-readonly SOURCE_VERSION="$("$VERSION_RESOLVER")"
+SOURCE_VERSION="$("$VERSION_RESOLVER")"
 readonly COCOA_VERSION="${BACKTRACE_VERSION:-$SOURCE_VERSION}"
 readonly BUILD_NUMBER="${BACKTRACE_BUILD_NUMBER:-1}"
 
@@ -431,6 +431,7 @@ xcodebuild \
   -quiet \
   -project "$PROJECT_ROOT/Backtrace.xcodeproj" \
   -scheme "Backtrace-bundle" \
+  -onlyUsePackageVersionsFromResolvedFile \
   -configuration Release \
   -destination "generic/platform=macOS" \
   -derivedDataPath "$DERIVED" \

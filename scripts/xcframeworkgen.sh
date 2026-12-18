@@ -1,128 +1,89 @@
 #!/bin/bash
 set -euo pipefail
 
-PROJECT_DIR="$(dirname "$0")/.."
-BUILD_PATH="${PROJECT_DIR}/.build"
-WORKFLOW_XC_PATH="${PROJECT_DIR}/frameworks"
-UNITY_WORKFLOW_XC_PATH="${PROJECT_DIR}/frameworks-unity/frameworks"
-POD_PATH="${PROJECT_DIR}/Pods/PLCrashReporter"
-DERIVED_DATA_PATH="${PROJECT_DIR}/.derivedData"
-SOURCE_VERSION="$("${PROJECT_DIR}/scripts/current-release-version.sh")"
-BACKTRACE_VERSION="${BACKTRACE_VERSION:-$SOURCE_VERSION}"
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+WORKSPACE="$PROJECT_DIR/Backtrace.xcworkspace"
+BACKTRACE_VERSION="${BACKTRACE_VERSION:-$("$PROJECT_DIR/scripts/current-release-version.sh")}"
+"$PROJECT_DIR/scripts/validate-release-version.sh" "$BACKTRACE_VERSION"
 
-"${PROJECT_DIR}/scripts/validate-release-version.sh" "$BACKTRACE_VERSION"
+BUILD_PATH="$(mktemp -d "${TMPDIR:-/tmp}/backtrace-archives.XXXXXXXX")"
+trap 'rm -rf "$BUILD_PATH"' EXIT
+WORKFLOW_XC_PATH="$BUILD_PATH/frameworks"
+UNITY_WORKFLOW_XC_PATH="$BUILD_PATH/frameworks-unity/frameworks"
+mkdir -p "$WORKFLOW_XC_PATH" "$UNITY_WORKFLOW_XC_PATH"
 
-rm -rf ${BUILD_PATH}
-rm -rf ${WORKFLOW_XC_PATH}
-rm -rf "${UNITY_WORKFLOW_XC_PATH}"
-rm -rf ${DERIVED_DATA_PATH}
-mkdir ${BUILD_PATH}
-mkdir ${WORKFLOW_XC_PATH}
-mkdir -p "${UNITY_WORKFLOW_XC_PATH}"
-mkdir ${DERIVED_DATA_PATH}
+# Xcode compiles the package from source. Binary consumers also need Microsoft's
+# static XCFramework at the same version. Update its checksum when changing the pin.
+PLCRASH_VERSION="$(ruby -rjson -e '
+  pins = JSON.parse(File.read(ARGV.fetch(0))).fetch("pins")
+  version = pins.find { |pin| pin["identity"] == "plcrashreporter" }&.dig("state", "version")
+  abort "Expected a PLCrashReporter version in Package.resolved" unless version&.match?(/\A\d+\.\d+\.\d+\z/)
+  puts version
+' "$WORKSPACE/xcshareddata/swiftpm/Package.resolved")"
+PLCRASH_SHA256=9e7124d63316a5e354fdeec631a3d669b1eaa533d3767a0089a05ab0eedc02b5
+PLCRASH_ZIP="$BUILD_PATH/PLCrashReporter.zip"
+curl --fail --silent --show-error --location --retry 3 --output "$PLCRASH_ZIP" \
+    "https://github.com/microsoft/plcrashreporter/releases/download/$PLCRASH_VERSION/PLCrashReporter-Static-$PLCRASH_VERSION.xcframework.zip"
+printf '%s  %s\n' "$PLCRASH_SHA256" "$PLCRASH_ZIP" | shasum -a 256 -c -
+unzip -q "$PLCRASH_ZIP" 'PLCrashReporter/CrashReporter.xcframework/*' 'PLCrashReporter/LICENSE.txt' -d "$WORKFLOW_XC_PATH"
+cp -RP "$WORKFLOW_XC_PATH/PLCrashReporter" "$UNITY_WORKFLOW_XC_PATH/"
 
-xcodebuild archive \
-    -workspace Backtrace.xcworkspace \
-    -scheme "Backtrace-iOS-lib" \
-    -destination "generic/platform=iOS" \
-    -archivePath ${BUILD_PATH}/Backtrace-iOS-lib.xcarchive \
-    -derivedDataPath ${DERIVED_DATA_PATH} \
-    -configuration Release \
-    MARKETING_VERSION="$BACKTRACE_VERSION" \
-    DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
-    BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO
-
+archive() {
+    local platform="$1" name="$2" destination="$3"
+    local archive_path="$BUILD_PATH/Backtrace-$name-lib.xcarchive"
+    shift 3
     xcodebuild archive \
-    -workspace Backtrace.xcworkspace \
-    -scheme "Backtrace-iOS-lib" \
-    -destination "generic/platform=iOS Simulator" \
-    -archivePath ${BUILD_PATH}/Backtrace-iOS-Simulator-lib.xcarchive \
-    -derivedDataPath ${DERIVED_DATA_PATH} \
-    -configuration Release \
-    MARKETING_VERSION="$BACKTRACE_VERSION" \
-    DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
-    BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO
+        -workspace "$WORKSPACE" \
+        -onlyUsePackageVersionsFromResolvedFile \
+        -scheme "Backtrace-$platform-lib" \
+        -destination "$destination" \
+        -archivePath "$archive_path" \
+        -derivedDataPath "$BUILD_PATH/DerivedData" \
+        -configuration Release \
+        MARKETING_VERSION="$BACKTRACE_VERSION" \
+        DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
+        BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO "$@"
 
-xcodebuild archive \
-    -workspace Backtrace.xcworkspace \
-    -scheme "Backtrace-iOS-lib" \
-    -destination "platform=macOS,variant=Mac Catalyst" \
-    -archivePath ${BUILD_PATH}/Backtrace-iOS-MacCatalyst-lib.xcarchive \
-    -derivedDataPath ${DERIVED_DATA_PATH} \
-    -configuration Release \
-    MARKETING_VERSION="$BACKTRACE_VERSION" \
-    DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
-    SUPPORTS_MACCATALYST=YES BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO    
+    # Unlike a test build, the shipped framework must not rely on an Xcode-generated
+    # dynamic package framework. The accompanying CrashReporter binary is static.
+    local links
+    links="$(otool -L "$archive_path/Products/Library/Frameworks/Backtrace.framework/Backtrace")"
+    if grep -Eq '@rpath/CrashReporter|_PackageProduct\.framework/' <<< "$links"; then
+        echo "Error: $name links a dynamic package framework that is absent from the archive" >&2
+        exit 1
+    fi
+}
 
-xcodebuild archive \
-    -workspace Backtrace.xcworkspace \
-    -scheme "Backtrace-macOS-lib" \
-    -destination "platform=macOS" \
-    -archivePath ${BUILD_PATH}/Backtrace-macOS-lib.xcarchive \
-    -derivedDataPath ${DERIVED_DATA_PATH} \
-    -configuration Release \
-    MARKETING_VERSION="$BACKTRACE_VERSION" \
-    DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
-    BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO
-
-xcodebuild archive \
-    -workspace Backtrace.xcworkspace \
-    -scheme "Backtrace-tvOS-lib" \
-    -destination "generic/platform=tvOS" \
-    -archivePath ${BUILD_PATH}/Backtrace-tvOS-lib.xcarchive \
-    -derivedDataPath ${DERIVED_DATA_PATH} \
-    -configuration Release \
-    MARKETING_VERSION="$BACKTRACE_VERSION" \
-    DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
-    BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO
-
-    xcodebuild archive \
-    -workspace Backtrace.xcworkspace \
-    -scheme "Backtrace-tvOS-lib" \
-    -destination "generic/platform=tvOS Simulator" \
-    -archivePath ${BUILD_PATH}/Backtrace-tvOS-Simulator-lib.xcarchive \
-    -derivedDataPath ${DERIVED_DATA_PATH} \
-    -configuration Release \
-    MARKETING_VERSION="$BACKTRACE_VERSION" \
-    DEBUG_INFORMATION_FORMAT="dwarf-with-dsym" GCC_GENERATE_DEBUGGING_SYMBOLS=YES \
-    BUILD_LIBRARY_FOR_DISTRIBUTION=YES SKIP_INSTALL=NO
+archive iOS iOS "generic/platform=iOS"
+archive iOS iOS-Simulator "generic/platform=iOS Simulator"
+archive iOS iOS-MacCatalyst "platform=macOS,variant=Mac Catalyst" SUPPORTS_MACCATALYST=YES
+archive macOS macOS "platform=macOS"
+archive tvOS tvOS "generic/platform=tvOS"
+archive tvOS tvOS-Simulator "generic/platform=tvOS Simulator"
 
 xcodebuild -create-xcframework \
-    -archive ${BUILD_PATH}/Backtrace-iOS-lib.xcarchive -framework Backtrace.framework \
-    -archive ${BUILD_PATH}/Backtrace-iOS-Simulator-lib.xcarchive -framework Backtrace.framework \
-    -archive ${BUILD_PATH}/Backtrace-iOS-MacCatalyst-lib.xcarchive -framework Backtrace.framework \
-    -archive ${BUILD_PATH}/Backtrace-macOS-lib.xcarchive -framework Backtrace.framework \
-    -archive ${BUILD_PATH}/Backtrace-tvOS-lib.xcarchive -framework Backtrace.framework \
-    -archive ${BUILD_PATH}/Backtrace-tvOS-Simulator-lib.xcarchive -framework Backtrace.framework \
-    -output ${WORKFLOW_XC_PATH}/Backtrace.xcframework
+    -archive "$BUILD_PATH/Backtrace-iOS-lib.xcarchive" -framework Backtrace.framework \
+    -archive "$BUILD_PATH/Backtrace-iOS-Simulator-lib.xcarchive" -framework Backtrace.framework \
+    -archive "$BUILD_PATH/Backtrace-iOS-MacCatalyst-lib.xcarchive" -framework Backtrace.framework \
+    -archive "$BUILD_PATH/Backtrace-macOS-lib.xcarchive" -framework Backtrace.framework \
+    -archive "$BUILD_PATH/Backtrace-tvOS-lib.xcarchive" -framework Backtrace.framework \
+    -archive "$BUILD_PATH/Backtrace-tvOS-Simulator-lib.xcarchive" -framework Backtrace.framework \
+    -output "$WORKFLOW_XC_PATH/Backtrace.xcframework"
 
-# Unity's iOS package uses only device and simulator slices. Reuse the archives
-# above so both release packages contain the same iOS binaries.
+# Both packages use identical iOS binaries.
 xcodebuild -create-xcframework \
-    -archive ${BUILD_PATH}/Backtrace-iOS-lib.xcarchive -framework Backtrace.framework \
-    -archive ${BUILD_PATH}/Backtrace-iOS-Simulator-lib.xcarchive -framework Backtrace.framework \
-    -output "${UNITY_WORKFLOW_XC_PATH}/Backtrace.xcframework"
-
-rm -rf ${BUILD_PATH}
-rm -rf ${DERIVED_DATA_PATH}
+    -archive "$BUILD_PATH/Backtrace-iOS-lib.xcarchive" -framework Backtrace.framework \
+    -archive "$BUILD_PATH/Backtrace-iOS-Simulator-lib.xcarchive" -framework Backtrace.framework \
+    -output "$UNITY_WORKFLOW_XC_PATH/Backtrace.xcframework"
 
 for framework_path in "$WORKFLOW_XC_PATH" "$UNITY_WORKFLOW_XC_PATH"; do
-  if [ ! -d "${framework_path}/Backtrace.xcframework" ]; then
-    echo "Error: xcframework failed: $framework_path"
-    rm -rf "$WORKFLOW_XC_PATH" "$UNITY_WORKFLOW_XC_PATH"
+  if [ ! -d "$framework_path/Backtrace.xcframework" ]; then
+    echo "Error: xcframework failed: $framework_path" >&2
     exit 1
   fi
 done
 
-if [ ! -d "$POD_PATH" ]; then
-  echo "Error: Source directory '$POD_PATH' does not exist."
-  exit 1
-fi
-
-cp -r "$POD_PATH" "$WORKFLOW_XC_PATH"
-cp -r "$POD_PATH" "$UNITY_WORKFLOW_XC_PATH"
-
-# Trims only the Unity copy, including its manifest. Keeps Pods and the standard archive intact, and signs the modified XCFramework later in the release job.
+# Trim only the Unity copy. The release job signs both XCFrameworks after this step.
 python3 - "$UNITY_WORKFLOW_XC_PATH/PLCrashReporter/CrashReporter.xcframework" <<'PY'
 import plistlib
 import shutil
@@ -157,3 +118,12 @@ manifest["AvailableLibraries"] = unity_libraries
 with manifest_path.open("wb") as manifest_file:
     plistlib.dump(manifest, manifest_file, sort_keys=False)
 PY
+
+# Replace only generated products once both packages have built successfully.
+for folder in frameworks frameworks-unity/frameworks; do
+    mkdir -p "$PROJECT_DIR/$folder"
+    for product in Backtrace.xcframework PLCrashReporter; do
+        rm -rf "$PROJECT_DIR/$folder/$product"
+        mv "$BUILD_PATH/$folder/$product" "$PROJECT_DIR/$folder/"
+    done
+done

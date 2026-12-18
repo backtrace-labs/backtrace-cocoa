@@ -10,32 +10,16 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-extract_version() {
-  local path="$1"
-  local pattern="$2"
-  local missing_message="$3"
+AGENT_VERSION="$("$SCRIPT_DIRECTORY/current-release-version.sh")"
+CHANGELOG_VERSION="$(
   ruby -e '
     text = File.read(ARGV.fetch(0))
-    match = text.match(Regexp.new(ARGV.fetch(1)))
-    abort ARGV.fetch(2) unless match
-    puts match[1]
-  ' "$path" "$pattern" "$missing_message"
-}
-
-readonly PODSPEC_VERSION="$("$SCRIPT_DIRECTORY/current-release-version.sh")"
-readonly AGENT_VERSION="$(
-  extract_version \
-    "$SOURCE_ROOT/Sources/Features/Attributes/DefaultAttributes.swift" \
-    'backtraceVersion\s*=\s*"([^"]+)"' \
-    'LibInfo.backtraceVersion not found'
+    version = text[/^## Version (\S+)\s*$/, 1]
+    abort "CHANGELOG.md has no current Version heading" unless version
+    puts version
+  ' "$SOURCE_ROOT/CHANGELOG.md"
 )"
-readonly CHANGELOG_VERSION="$(
-  extract_version \
-    "$SOURCE_ROOT/CHANGELOG.md" \
-    '^## Version ([^\s]+)\s*$' \
-    'CHANGELOG.md has no current Version heading'
-)"
-readonly XCODE_MARKETING_VERSIONS="$(
+XCODE_MARKETING_VERSIONS="$(
   ruby -e '
     text = File.read(ARGV.fetch(0))
     versions = text.scan(/MARKETING_VERSION\s*=\s*([^;\s]+)\s*;/).flatten.uniq.sort
@@ -45,7 +29,6 @@ readonly XCODE_MARKETING_VERSIONS="$(
 )"
 
 for source_and_value in \
-  "Backtrace.podspec:$PODSPEC_VERSION" \
   "LibInfo.backtraceVersion:$AGENT_VERSION" \
   "CHANGELOG.md:$CHANGELOG_VERSION" \
   "Xcode MARKETING_VERSION:$XCODE_MARKETING_VERSIONS"; do

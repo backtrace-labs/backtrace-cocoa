@@ -21,7 +21,7 @@ let package = Package(
         .target(
             name: "Backtrace",
             dependencies: [
-            .product(name: "CrashReporter", package: "plcrashreporter")
+                .product(name: "CrashReporter", package: "plcrashreporter")
             ],
             path: "Sources",
             resources: [.process("Features/Resources/Model.xcdatamodeld"),
@@ -30,7 +30,10 @@ let package = Package(
         ),
         .testTarget(
             name: "Backtrace-Tests",
-            dependencies: ["Backtrace", "Quick", "Nimble"],
+            dependencies: [
+                "Backtrace", "Quick", "Nimble",
+                .product(name: "CrashReporter", package: "plcrashreporter")
+            ],
             path: "Tests",
             resources: [.process("Resources")]
         ),

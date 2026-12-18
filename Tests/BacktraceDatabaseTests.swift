@@ -1,3 +1,4 @@
+import Foundation
 import Nimble
 import Quick
 import XCTest
@@ -5,9 +6,6 @@ import CoreData
 @testable import Backtrace
 #if canImport(Darwin)
 import Darwin
-#endif
-#if SWIFT_PACKAGE
-import Foundation
 #endif
 
 // Repository migration, file ownership, and cross-process cases share one serial on-disk spec.
