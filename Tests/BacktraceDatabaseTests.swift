@@ -3752,6 +3752,8 @@ final class BacktraceDatabaseTests: QuickSpec {
                             "backtrace-deferred-shutdown-\(UUID().uuidString)",
                             isDirectory: true
                         )
+                    // Live capture can take longer than the retry delay. Prepare the report before scheduling maintenance.
+                    let report = try crashReporter.generateLiveReport(attributes: [:])
                     var deferredRepository: PersistentRepository<BacktraceReport>? =
                         try PersistentRepository<BacktraceReport>(
                             settings: BacktraceDatabaseSettings(),
@@ -3767,7 +3769,6 @@ final class BacktraceDatabaseTests: QuickSpec {
                         deferredRepository = nil
                         try? FileManager.default.removeItem(at: storeDirectory)
                     }
-                    let report = try crashReporter.generateLiveReport(attributes: [:])
                     try deferredRepository?.save(report)
                     try deferredRepository?.markTerminalForDeletion(report)
 
