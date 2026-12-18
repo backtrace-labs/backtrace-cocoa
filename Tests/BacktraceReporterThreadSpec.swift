@@ -1,11 +1,11 @@
+import XCTest
 import Quick
-import Nimble
 import CrashReporter
 @testable import Backtrace
 
 final class BacktraceReporterThreadSpec: QuickSpec {
     
-    override func spec() {
+    override class func spec() {
         
         describe("Thread-aware live-report capture") {
             
@@ -40,47 +40,107 @@ final class BacktraceReporterThreadSpec: QuickSpec {
             
             it("passes the calling thread to PLCrashReporter") {
                 let callThread = mach_thread_self()
-                _ = try? backtraceReporter.generate()
-                expect(mockPLCR.lastThread).to(equal(callThread))
-                mach_port_deallocate(mach_task_self_, callThread)
+                defer { mach_port_deallocate(mach_task_self_, callThread) }
+                let before = sendRefCount(callThread)
+                let report = try backtraceReporter.generate()
+                // The test runner can temporarily retain the calling thread too.
+                XCTAssertLessThanOrEqual(sendRefCount(callThread), before + 2)
+                XCTAssertTrue((1...2).contains(mockPLCR.threads.count))
+                XCTAssertTrue(mockPLCR.threads.allSatisfy { $0 == callThread })
+                try assertCapturedStack(in: report)
             }
             
-            it("does not leak Mach SEND rights (> 2 refs to cover noise from Quick/Nimble or XCTest)") {
-                let before = sendRefCount()
-                _ = try? backtraceReporter.generate()
-                let after  = sendRefCount()
-                expect(after).to(beLessThanOrEqualTo(before + 2))
+            it("recaptures a malformed live report once with the original thread, exception and metadata") {
+                let thread = mach_thread_self()
+                defer { mach_port_deallocate(mach_task_self_, thread) }
+                let exception = NSException(name: .decimalNumberOverflowException, reason: "Test")
+                mockPLCR.corruptFirstCapture = true
+
+                let reporter = BacktraceCrashReporter(reporter: mockPLCR)
+                let report = try reporter.generateLiveReport(exception: exception,
+                                                             attributes: ["test": "value"],
+                                                             attachmentPaths: ["file.txt"])
+                XCTAssertEqual(mockPLCR.threads, [thread, thread])
+                XCTAssertTrue(mockPLCR.exceptions.allSatisfy { $0 === exception })
+                try assertCapturedStack(in: report)
+                XCTAssertEqual(report.plCrashReport.exceptionInfo?.exceptionReason, exception.reason)
+                XCTAssertEqual(report.attributes["test"] as? String, "value")
+                XCTAssertEqual(report.attachmentPaths, ["file.txt"])
+            }
+
+            it("propagates a second decoding failure without leaking the thread right") {
+                let thread = makeMockThread()
+                defer { mach_port_mod_refs(mach_task_self_, thread, MACH_PORT_RIGHT_RECEIVE, -1) }
+                mockPLCR.captureFailure = {
+                    XCTAssertEqual(sendRefCount(thread), 1)
+                    return Data()
+                }
+                let reporter = BacktraceCrashReporter(reporter: mockPLCR)
+                XCTAssertThrowsError(try reporter.generateLiveReport(thread: thread, attributes: [:])) { error in
+                    XCTAssertEqual((error as NSError).domain, PLCrashReporterErrorDomain)
+                    XCTAssertEqual((error as NSError).code, Int(PLCrashReporterErrorCrashReportInvalid.rawValue))
+                }
+                XCTAssertEqual(sendRefCount(thread), 0)
+                XCTAssertEqual(mockPLCR.threads, [thread, thread])
+            }
+
+            it("does not retry generation errors even if their code matches a decoding error") {
+                let failure = NSError(domain: PLCrashReporterErrorDomain,
+                                      code: Int(PLCrashReporterErrorCrashReportInvalid.rawValue))
+                mockPLCR.captureFailure = { throw failure }
+                XCTAssertThrowsError(try backtraceReporter.generate()) { error in
+                    XCTAssertEqual(error as NSError, failure)
+                }
+                XCTAssertEqual(mockPLCR.threads.count, 1)
             }
         }
     }
 }
 
-/// Mock PLCrashReporter stubs that records the thread parameter
 private final class PLCrashReporterMock: PLCrashReporter {
-    
-    private(set) var lastThread: thread_t = mach_thread_self()
-    
+    private(set) var threads = [thread_t]()
+    private(set) var exceptions = [NSException?]()
+    var captureFailure: (() throws -> Data)?
+    var corruptFirstCapture = false
+
     override func generateLiveReport(
         withThread thread: thread_t,
         exception: NSException?
     ) throws -> Data {
-        lastThread = thread
-        return Data([0xCA, 0xFE])
-    }
-    
-    override func generateLiveReport(with exception: NSException?) throws -> Data {
-        return Data([0xBE, 0xEF])
+        threads.append(thread)
+        exceptions.append(exception)
+        if let captureFailure = captureFailure {
+            return try captureFailure()
+        }
+
+        var data = try super.generateLiveReport(withThread: thread, exception: exception)
+        if corruptFirstCapture && threads.count == 1 {
+            // Append a thread that declares eight bytes but contains only four.
+            data.append(contentsOf: [0x1A, 0x08, 0x08, 0x01, 0x18, 0x00])
+        }
+        return data
     }
 }
 
-/// Current ref-count for thread
-private func sendRefCount() -> mach_port_urefs_t {
+private func assertCapturedStack(in report: BacktraceReport) throws {
+    let threads = try XCTUnwrap(report.plCrashReport.threads as? [PLCrashReportThreadInfo])
+    let captured = try XCTUnwrap(threads.first { $0.crashed })
+    XCTAssertFalse(captured.stackFrames.isEmpty)
+}
+
+// Give the mock its own port so XCTest cannot affect the send-right count.
+// The reporter consumes the send right. The test retains the receive right for inspection.
+private func makeMockThread() -> thread_t {
+    var port = mach_port_t()
+    XCTAssertEqual(mach_port_allocate(mach_task_self_, MACH_PORT_RIGHT_RECEIVE, &port), KERN_SUCCESS)
+    let makeSend = mach_msg_type_name_t(MACH_MSG_TYPE_MAKE_SEND)
+    XCTAssertEqual(mach_port_insert_right(mach_task_self_, port, port, makeSend), KERN_SUCCESS)
+    return port
+}
+
+private func sendRefCount(_ thread: thread_t) -> mach_port_urefs_t {
     var refs: mach_port_urefs_t = 0
-    mach_port_get_refs(
-        mach_task_self_,
-        mach_thread_self(),
-        MACH_PORT_RIGHT_SEND,
-        &refs
-    )
+    let result = mach_port_get_refs(mach_task_self_, thread, MACH_PORT_RIGHT_SEND, &refs)
+    XCTAssertEqual(result, KERN_SUCCESS)
     return refs
 }

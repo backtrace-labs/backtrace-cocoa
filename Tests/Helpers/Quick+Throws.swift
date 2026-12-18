@@ -40,7 +40,7 @@ public typealias ThrowingBeforeSuiteClosure = ThrowingBeforeExampleClosure
 public typealias ThrowingAfterSuiteClosure = ThrowingBeforeSuiteClosure
 
 public func throwingContext(_ description: String, closure: () throws -> Void) {
-    context(description) {
+    QuickSpec.context(description) {
         do {
             try closure()
         } catch {
@@ -49,9 +49,9 @@ public func throwingContext(_ description: String, closure: () throws -> Void) {
     }
 }
 
-public func throwingIt(_ description: String, file: FileString = #file, line: UInt = #line,
+public func throwingIt(_ description: String, file: Quick.FileString = #file, line: UInt = #line,
                        closure: @escaping () throws -> Void) {
-    it(description, file: file, line: line) {
+    QuickSpec.it(description, file: file, line: line) {
         do {
             try closure()
         } catch {
@@ -61,7 +61,7 @@ public func throwingIt(_ description: String, file: FileString = #file, line: UI
 }
 
 public func throwingBeforeEach(_ closure: @escaping ThrowingBeforeExampleClosure) {
-    beforeEach {
+    QuickSpec.beforeEach {
         do {
             try closure()
         } catch {
@@ -75,7 +75,7 @@ public func throwingBeforeEach(_ closure: @escaping ThrowingBeforeExampleClosure
  metadata on the example that the closure is being run prior to.
  */
 public func throwingBeforeEach(_ closure: @escaping ThrowingBeforeExampleWithMetadataClosure) {
-    beforeEach { (exampleMetadata) in
+    QuickSpec.beforeEach { (exampleMetadata) in
         do {
             try closure(exampleMetadata)
         } catch {
@@ -93,7 +93,7 @@ public func throwingBeforeEach(_ closure: @escaping ThrowingBeforeExampleWithMet
  - parameter closure: The closure to be run after each example.
  */
 public func throwingAfterEach(_ closure: @escaping ThrowingAfterExampleClosure) {
-    afterEach {
+    QuickSpec.afterEach {
         do {
             try closure()
         } catch {
@@ -107,7 +107,7 @@ public func throwingAfterEach(_ closure: @escaping ThrowingAfterExampleClosure) 
  metadata on the example that the closure is being run after.
  */
 public func throwignAfterEach(_ closure: @escaping ThrowingAfterExampleWithMetadataClosure) {
-    afterEach { (exampleMetadata) in
+    QuickSpec.afterEach { (exampleMetadata) in
         do {
             try closure(exampleMetadata)
         } catch {
@@ -127,7 +127,7 @@ public func throwignAfterEach(_ closure: @escaping ThrowingAfterExampleWithMetad
  - parameter closure: The closure to be run prior to any examples in the test suite.
  */
 public func throwingBeforeSuite(_ closure: @escaping ThrowingBeforeSuiteClosure) {
-    beforeSuite {
+    QuickSpec.beforeSuite {
         do {
             try closure()
         } catch {
@@ -147,7 +147,7 @@ public func throwingBeforeSuite(_ closure: @escaping ThrowingBeforeSuiteClosure)
  - parameter closure: The closure to be run after all of the examples in the test suite.
  */
 public func throwingAfterSuite(_ closure: @escaping ThrowingAfterSuiteClosure) {
-    afterSuite {
+    QuickSpec.afterSuite {
         do {
             try closure()
         } catch {

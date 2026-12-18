@@ -6,37 +6,32 @@ import Quick
 
 final class AttachmentTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         describe("Attachments") {
             it("cannot be created from non-existing file") {
                 expect(Attachment(filePath: "")).to(beNil())
             }
 
-            it("can be created from existing file") {
 #if SWIFT_PACKAGE
-                let path = Bundle.module.path(forResource: "test", ofType: "txt")
+            let bundle = Bundle.module
 #else
-                let bundle = Bundle(for: type(of: self))
-                let path = bundle.path(forResource: "test", ofType: "txt")
+            let bundle = Bundle(for: self)
 #endif
-                if let path {
-                    expect(Attachment(filePath: path)).toNot(beNil())
-                } else {
-                    fail()
-                }
+            let path = bundle.path(forResource: "test", ofType: "txt")
+
+            it("can be created from existing file") {
+                guard let path else { return fail("Missing test.txt") }
+                expect(Attachment(filePath: path)).toNot(beNil())
             }
 
             context("Attachment exists") {
-                let bundle = Bundle(for: type(of: self))
-                let path = bundle.path(forResource: "test", ofType: "txt")
-                if let path = path, let attachment = Attachment(filePath: path) {
-                    it("has mime type: text/plain") {
-                        expect(attachment.mimeType).to(equal("text/plain"))
-                        expect(attachment.data).toNot(beNil())
-                        expect(attachment.filename).to(contain(["attachment_test"]))
+                it("has mime type: text/plain") {
+                    guard let path, let attachment = Attachment(filePath: path) else {
+                        return fail("Could not load test.txt")
                     }
-                } else {
-                    fail()
+                    expect(attachment.mimeType).to(equal("text/plain"))
+                    expect(attachment.data).toNot(beNil())
+                    expect(attachment.filename).to(contain(["attachment_test"]))
                 }
 
                 throwingIt("attachment won't init if size is larger than 10 MB") {

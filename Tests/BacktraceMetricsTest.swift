@@ -7,7 +7,7 @@ import Quick
 final class BacktraceMetricsTests: QuickSpec {
 
     // swiftlint:disable:next function_body_length
-    override func spec() {
+    override class func spec() {
         describe("Backtrace Metrics") {
             let urlSession = URLSessionMock()
             urlSession.response = MockOkResponse()

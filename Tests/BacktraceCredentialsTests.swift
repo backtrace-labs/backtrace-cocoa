@@ -6,7 +6,7 @@ import Quick
 
 final class BacktraceCredentialsTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         let fakeUniverse = "universe"
         let fakeToken = "aaaaabbbbbccccf82668682e69f59b38e0a853bed941e08e85f4bf5eb2c5458"
         let legacyUrl = "https://" + fakeUniverse + ".sp.backtrace.io:6098/post?format=json&token=" + fakeToken

@@ -5,7 +5,7 @@ import Quick
 @testable import Backtrace
 
 final class ReportingPolicyTests: QuickSpec {
-    override func spec() {
+    override class func spec() {
         describe("Reporting Policy") {
             throwingContext("given valid credentials") {
                 let credentials = BacktraceCredentials(endpoint: URL(string: "https://yourteam.backtrace.io")!,

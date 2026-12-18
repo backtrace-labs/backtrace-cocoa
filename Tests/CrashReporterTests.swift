@@ -6,7 +6,7 @@ import Quick
 
 final class CrashReporterTests: QuickSpec {
 
-    override func spec() {
+    override class func spec() {
         describe("Crash reporter") {
             let crashReporter = BacktraceCrashReporter()
 

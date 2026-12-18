@@ -7,7 +7,7 @@ import Quick
 // swiftlint:disable:next type_body_length
 final class BacktraceReporterTests: QuickSpec {
     // swiftlint:disable function_body_length force_try
-    override func spec() {
+    override class func spec() {
         describe("Backtrace reporter") {
             let urlSession = URLSessionMock()
             let credentials =
@@ -100,9 +100,11 @@ final class BacktraceReporterTests: QuickSpec {
 
             context("given a permanent URL configuration error") {
                 it("notifies the delegate without persisting the report") {
+                    urlSession.resetRequestCount()
                     urlSession.response = MockUrlErrorResponse(.badURL)
                     let result = reporter.send(resource: try reporter.generate())
 
+                    expect(urlSession.requestCount).to(equal(1))
                     expect(result.backtraceStatus).to(equal(.unknownError))
                     expect(result.submissionDisposition).to(equal(.permanentFailure))
                     expect(delegate.calledWillSend).to(beTrue())

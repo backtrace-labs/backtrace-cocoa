@@ -6,7 +6,7 @@ import Quick
 
 final class BacktraceApiTests: QuickSpec {
     // swiftlint:disable function_body_length
-    override func spec() {
+    override class func spec() {
         describe("Backtrace API") {
             let crashReporter = BacktraceCrashReporter()
             let urlSession = URLSessionMock()

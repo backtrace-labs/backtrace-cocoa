@@ -8,7 +8,7 @@ import CrashReporter
 final class BacktraceClientTests: QuickSpec {
 
     // swiftlint:disable function_body_length
-    override func spec() {
+    override class func spec() {
 
         describe("Backtrace client") {
             throwingContext("given default values") {
