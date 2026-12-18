@@ -196,26 +196,25 @@ class BacktraceOomWatcherTests: QuickSpec {
                                                              attributes: AttributesProvider(),
                                                              backtraceApi: hangingApi,
                                                              oomMode: .full)
-                    let sendFinished = DispatchSemaphore(value: 0)
+                    let sendFinished = XCTestExpectation(description: "Pending OOM submission finished")
                     pendingWatcher.queue.async {
                         _ = pendingWatcher._sendPendingOomReports()
-                        sendFinished.signal()
+                        sendFinished.fulfill()
                     }
 
-                    expect(session.started.wait(timeout: .now() + .seconds(2))).to(equal(.success))
-                    let shutdownReturned = DispatchSemaphore(value: 0)
+                    expect { session.startedCount }.toEventually(equal(1), timeout: .seconds(2))
+                    let shutdownReturned = XCTestExpectation(description: "Shutdown returned")
                     DispatchQueue.global().async {
                         pendingWatcher.prepareForShutdown()
                         pendingWatcher.submissionCoordinator.prepareForShutdown()
                         hangingApi.shutdown()
                         pendingWatcher.finishShutdown()
                         pendingWatcher.submissionCoordinator.finishShutdown(whenQuiesced: {})
-                        shutdownReturned.signal()
+                        shutdownReturned.fulfill()
                     }
-                    expect(shutdownReturned.wait(timeout: .now() + .seconds(2))).to(equal(.success))
+                    XCTAssertEqual(XCTWaiter.wait(for: [shutdownReturned, sendFinished], timeout: 2), .completed)
 
-                    expect(session.cancelled.wait(timeout: .now() + .seconds(2))).to(equal(.success))
-                    expect(sendFinished.wait(timeout: .now() + .seconds(2))).to(equal(.success))
+                    expect(session.cancellationCount).to(equal(1))
                     expect(try repository.countResources()).to(equal(1))
                     expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
                         .to(beFalse())
@@ -248,13 +247,13 @@ class BacktraceOomWatcherTests: QuickSpec {
                                                              attributes: AttributesProvider(),
                                                              submissionCoordinator: coordinator,
                                                              oomMode: .full)
-                    let sendFinished = DispatchSemaphore(value: 0)
+                    let sendFinished = XCTestExpectation(description: "Pending OOM submission finished")
                     pendingWatcher.queue.async {
                         _ = pendingWatcher._sendPendingOomReports()
-                        sendFinished.signal()
+                        sendFinished.fulfill()
                     }
 
-                    expect(barrier.reached.wait(timeout: .now() + .seconds(2))).to(equal(.success))
+                    XCTAssertEqual(XCTWaiter.wait(for: [barrier.reached], timeout: 2), .completed)
                     pendingWatcher.prepareForShutdown()
                     coordinator.prepareForShutdown()
                     raceApi.shutdown()
@@ -262,7 +261,7 @@ class BacktraceOomWatcherTests: QuickSpec {
                     coordinator.finishShutdown(whenQuiesced: {})
                     barrier.release.signal()
 
-                    expect(sendFinished.wait(timeout: .now() + .seconds(2))).to(equal(.success))
+                    XCTAssertEqual(XCTWaiter.wait(for: [sendFinished], timeout: 2), .completed)
                     expect(raceSession.requestCount).to(equal(1))
                     expect(try repository.countResources()).to(equal(0))
                     expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
@@ -523,12 +522,12 @@ private final class OomCrashReportingStub: CrashReporting {
 }
 
 private final class OomFinalizationBarrier {
-    let reached = DispatchSemaphore(value: 0)
+    let reached = XCTestExpectation(description: "OOM submission reached finalization")
     let release = DispatchSemaphore(value: 0)
 
     func pause(_ outcome: BacktraceSubmissionOutcome) {
         _ = outcome
-        reached.signal()
+        reached.fulfill()
         release.wait()
     }
 }
