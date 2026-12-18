@@ -7,4 +7,5 @@ public typealias PLCrashReporter = BTUnityPLCrashReporter
 public typealias PLCrashReporterConfig = BTUnityPLCrashReporterConfig
 public typealias PLCrashReport = BTUnityPLCrashReport
 public typealias PLCrashReportTextFormatter = BTUnityPLCrashReportTextFormatter
+var PLCrashReporterErrorDomain: String { BTUnityPLCrashReporterErrorDomain }
 #endif

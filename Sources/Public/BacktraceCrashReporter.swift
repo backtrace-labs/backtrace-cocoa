@@ -171,8 +171,15 @@ extension BacktraceCrashReporter: CrashReporting {
         
         defer { mach_port_deallocate(mach_task_self_, thread) }
         let reportData = try reporter.generateLiveReport(withThread: thread, exception: exception)
-        
-        return try BacktraceReport(report: reportData, attributes: attributes, attachmentPaths: attachmentPaths)
+        do {
+            return try BacktraceReport(report: reportData, attributes: attributes, attachmentPaths: attachmentPaths)
+        } catch let error as NSError where error.domain == PLCrashReporterErrorDomain &&
+            error.code == PLCrashReporterErrorCrashReportInvalid.rawValue {
+            // PLCrashReporter 1.12 can size and write different stack frames if a thread exits between passes.
+            // Only a live snapshot can be captured again, and only once.
+            let freshData = try reporter.generateLiveReport(withThread: thread, exception: exception)
+            return try BacktraceReport(report: freshData, attributes: attributes, attachmentPaths: attachmentPaths)
+        }
     }
 
     func enableCrashReporting() throws {
