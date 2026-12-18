@@ -2,6 +2,7 @@ import Foundation
 
 enum BacktraceBreadcrumbFileError: Error {
     case invalidFormat
+    case invalidPath
 }
 
 @objc class BacktraceBreadcrumbFile: NSObject {
@@ -11,15 +12,37 @@ enum BacktraceBreadcrumbFileError: Error {
     private let maxQueueFileSizeBytes: Int
     private let queue: Queue<BreadcrumbRecord>
     let breadcrumbLogURL: URL
+    private let usesCustomDirectory: Bool
     private let dispatchQueue = DispatchQueue(label: "io.backtrace.BacktraceBreadcrumbFile@\(UUID().uuidString)")
 
-    public init(_ breadcrumbSettings: BacktraceBreadcrumbSettings) throws {
-        self.breadcrumbLogURL = try breadcrumbSettings.getBreadcrumbLogPath()
+    init(_ breadcrumbSettings: BacktraceBreadcrumbSettings, directory: URL? = nil) throws {
+        usesCustomDirectory = directory != nil
+        if let directory = directory {
+            let name = breadcrumbSettings.breadcrumbLogFileName
+            guard !name.isEmpty, name != ".", name != "..",
+                  !name.contains("/"), !name.contains("\\"), !name.contains("\0") else {
+                throw BacktraceBreadcrumbFileError.invalidPath
+            }
+            let file = directory.appendingPathComponent(name, isDirectory: false)
+            try Self.validateDestination(file)
+            breadcrumbLogURL = file
+        } else {
+            breadcrumbLogURL = try breadcrumbSettings.getBreadcrumbLogPath()
+        }
         self.queue = Queue<BreadcrumbRecord>()
         self.maximumIndividualBreadcrumbSize = breadcrumbSettings.maxIndividualBreadcrumbSizeBytes
         self.maxQueueFileSizeBytes = breadcrumbSettings.maxQueueFileSizeBytes
 
         super.init()
+    }
+
+    private static func validateDestination(_ file: URL) throws {
+        let manager = FileManager.default
+        let directory = try manager.attributesOfItem(atPath: file.deletingLastPathComponent().path)
+        guard directory[.type] as? FileAttributeType == .typeDirectory else {
+            throw BacktraceBreadcrumbFileError.invalidPath
+        }
+        try BacktraceStorage.validateItem(file, type: .typeRegular)
     }
 
     func addBreadcrumb(_ breadcrumb: [String: Any]) -> Bool {
@@ -67,6 +90,7 @@ enum BacktraceBreadcrumbFileError: Error {
 
     private func write(_ contents: String) -> Bool {
         do {
+            if usesCustomDirectory { try Self.validateDestination(breadcrumbLogURL) }
             try contents.write(to: breadcrumbLogURL, atomically: true, encoding: .utf8)
             return true
         } catch {

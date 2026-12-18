@@ -24,6 +24,7 @@
 		205E77DF2F15A3AA0065E445 /* BacktraceApi.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D8BE3921BD78A9007CFEFA /* BacktraceApi.swift */; };
 		205E77E02F15A3AA0065E445 /* CrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = F240531D21C5680600FC9394 /* CrashReporting.swift */; };
 		07417D94B7F28E84FF8EC9DD /* BacktraceCrashSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB5786B6AC921EB9C6D6FAA /* BacktraceCrashSnapshot.swift */; };
+		9B7DEE547391EC0344A37C2F /* BacktraceStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CEDB3C02B7A3BC4961214A /* BacktraceStorage.swift */; };
 		205E77E12F15A3AA0065E445 /* BacktraceResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = F28162F921EFD6AD00A12B7A /* BacktraceResponse.swift */; };
 		205E77E22F15A3AA0065E445 /* Date+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A65305285D1BF700306631 /* Date+Extensions.swift */; };
 		205E77E32F15A3AA0065E445 /* MetricsRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB713F7276294160075D1C1 /* MetricsRequest.swift */; };
@@ -154,6 +155,7 @@
 		28F95BD622526078003936E0 /* DebuggerChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AB636C22442B5100939BC9 /* DebuggerChecker.swift */; };
 		28F95BD72252607A003936E0 /* CrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = F240531D21C5680600FC9394 /* CrashReporting.swift */; };
 		728B6474D0BF1C63A68D23A7 /* BacktraceCrashSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB5786B6AC921EB9C6D6FAA /* BacktraceCrashSnapshot.swift */; };
+		4FCF51EC4D83A947C2A19A97 /* BacktraceStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CEDB3C02B7A3BC4961214A /* BacktraceStorage.swift */; };
 		28F95BDA22526085003936E0 /* Repository.swift in Sources */ = {isa = PBXBuildFile; fileRef = F282075A21CEA37A0017367F /* Repository.swift */; };
 		28F95BDB22526088003936E0 /* SignalContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F21211A7222348C2000B3692 /* SignalContext.swift */; };
 		28F95BDC2252608B003936E0 /* Result.swift in Sources */ = {isa = PBXBuildFile; fileRef = F259E4D52229A40C00F282C7 /* Result.swift */; };
@@ -228,12 +230,15 @@
 		A24A4B5728B595D9004F5052 /* BacktraceMetricsTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24A4B4828B595D8004F5052 /* BacktraceMetricsTest.swift */; };
 		71FA17ECBB3BFAF1067483C2 /* BacktraceMetricDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334099FC1EC6E8091ADFA4B2 /* BacktraceMetricDeliveryTests.swift */; };
 		71B85091259EF9BB590223E7 /* BacktraceNativeOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAD194B6F30D5A952B4454D /* BacktraceNativeOwnershipTests.swift */; };
+		6C5EEBCB68C6456E6AA4CE7D /* BacktraceStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E24781EC7A143A359103C09 /* BacktraceStorageTests.swift */; };
 		A24A4B5828B595D9004F5052 /* BacktraceMetricsTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24A4B4828B595D8004F5052 /* BacktraceMetricsTest.swift */; };
 		37496AD9EF0D52E0E4E2151C /* BacktraceMetricDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334099FC1EC6E8091ADFA4B2 /* BacktraceMetricDeliveryTests.swift */; };
 		A4D2F9147A75FEFEDD4C83C0 /* BacktraceNativeOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAD194B6F30D5A952B4454D /* BacktraceNativeOwnershipTests.swift */; };
+		6124D262E0B34B60237A7A9B /* BacktraceStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E24781EC7A143A359103C09 /* BacktraceStorageTests.swift */; };
 		A24A4B5928B595D9004F5052 /* BacktraceMetricsTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24A4B4828B595D8004F5052 /* BacktraceMetricsTest.swift */; };
 		A16747E69E511274DF828F6C /* BacktraceMetricDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334099FC1EC6E8091ADFA4B2 /* BacktraceMetricDeliveryTests.swift */; };
 		82CBED699F7B220633806B21 /* BacktraceNativeOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAD194B6F30D5A952B4454D /* BacktraceNativeOwnershipTests.swift */; };
+		67334AED73145148A14DB7FD /* BacktraceStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E24781EC7A143A359103C09 /* BacktraceStorageTests.swift */; };
 		A24A4B5A28B595D9004F5052 /* BacktraceWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24A4B4928B595D8004F5052 /* BacktraceWatcherTests.swift */; };
 		A24A4B5B28B595D9004F5052 /* BacktraceWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24A4B4928B595D8004F5052 /* BacktraceWatcherTests.swift */; };
 		A24A4B5C28B595D9004F5052 /* BacktraceWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24A4B4928B595D8004F5052 /* BacktraceWatcherTests.swift */; };
@@ -340,6 +345,7 @@
 		F22EB87721BBD36800DEE94E /* BacktraceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22EB87621BBD36800DEE94E /* BacktraceClient.swift */; };
 		F240531E21C5680600FC9394 /* CrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = F240531D21C5680600FC9394 /* CrashReporting.swift */; };
 		C30A15962B8C456D49C31569 /* BacktraceCrashSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB5786B6AC921EB9C6D6FAA /* BacktraceCrashSnapshot.swift */; };
+		6F5C71DCBA343AD4E81FB8C9 /* BacktraceStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CEDB3C02B7A3BC4961214A /* BacktraceStorage.swift */; };
 		F240532121C578AA00FC9394 /* BacktraceLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = F240532021C578AA00FC9394 /* BacktraceLogger.swift */; };
 		F254690C23E6FCF30063E4B9 /* test.txt in Resources */ = {isa = PBXBuildFile; fileRef = 2846E200223818550035F98C /* test.txt */; };
 		F254690D23E6FCF40063E4B9 /* test.txt in Resources */ = {isa = PBXBuildFile; fileRef = 2846E200223818550035F98C /* test.txt */; };
@@ -363,6 +369,7 @@
 		F266B83421C77B9600D14417 /* BacktraceError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D8BE3721BD7894007CFEFA /* BacktraceError.swift */; };
 		F266B83721C77B9600D14417 /* CrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = F240531D21C5680600FC9394 /* CrashReporting.swift */; };
 		ED1D114AFF8EDEC8490C0359 /* BacktraceCrashSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB5786B6AC921EB9C6D6FAA /* BacktraceCrashSnapshot.swift */; };
+		85B40A272CB8FE0ADFC29574 /* BacktraceStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CEDB3C02B7A3BC4961214A /* BacktraceStorage.swift */; };
 		F266B83821C77B9600D14417 /* BacktraceLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = F240532021C578AA00FC9394 /* BacktraceLogger.swift */; };
 		F26EBF3823F21AE000A64218 /* BacktraceRateLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F26EBF3723F21AE000A64218 /* BacktraceRateLimiter.swift */; };
 		F26EBF3A23F21AEC00A64218 /* BacktraceNetworkClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F26EBF3923F21AEC00A64218 /* BacktraceNetworkClient.swift */; };
@@ -612,6 +619,7 @@
 		A24A4B4828B595D8004F5052 /* BacktraceMetricsTest.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceMetricsTest.swift; sourceTree = "<group>"; };
 		334099FC1EC6E8091ADFA4B2 /* BacktraceMetricDeliveryTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceMetricDeliveryTests.swift; sourceTree = "<group>"; };
 		9DAD194B6F30D5A952B4454D /* BacktraceNativeOwnershipTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceNativeOwnershipTests.swift; sourceTree = "<group>"; };
+		3E24781EC7A143A359103C09 /* BacktraceStorageTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceStorageTests.swift; sourceTree = "<group>"; };
 		A24A4B4928B595D8004F5052 /* BacktraceWatcherTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceWatcherTests.swift; sourceTree = "<group>"; };
 		A24A4B4A28B595D8004F5052 /* BacktraceDatabaseTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceDatabaseTests.swift; sourceTree = "<group>"; };
 		A24A4B4B28B595D8004F5052 /* BacktraceFileManagerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BacktraceFileManagerTests.swift; sourceTree = "<group>"; };
@@ -658,6 +666,7 @@
 		F22EB87621BBD36800DEE94E /* BacktraceClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BacktraceClient.swift; sourceTree = "<group>"; };
 		F240531D21C5680600FC9394 /* CrashReporting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReporting.swift; sourceTree = "<group>"; };
 		0FB5786B6AC921EB9C6D6FAA /* BacktraceCrashSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BacktraceCrashSnapshot.swift; sourceTree = "<group>"; };
+		E9CEDB3C02B7A3BC4961214A /* BacktraceStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BacktraceStorage.swift; sourceTree = "<group>"; };
 		F240532021C578AA00FC9394 /* BacktraceLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BacktraceLogger.swift; sourceTree = "<group>"; };
 		F254690F23E6FF290063E4B9 /* Examples-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Examples-Bridging-Header.h"; sourceTree = "<group>"; };
 		F254691123E6FF2A0063E4B9 /* Keys.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Keys.h; sourceTree = "<group>"; };
@@ -1056,6 +1065,7 @@
 				A24A4B4828B595D8004F5052 /* BacktraceMetricsTest.swift */,
 				334099FC1EC6E8091ADFA4B2 /* BacktraceMetricDeliveryTests.swift */,
 				9DAD194B6F30D5A952B4454D /* BacktraceNativeOwnershipTests.swift */,
+				3E24781EC7A143A359103C09 /* BacktraceStorageTests.swift */,
 				A24A4B4D28B595D8004F5052 /* BacktraceOomWatcherTests.swift */,
 				A24A4B4E28B595D8004F5052 /* BacktraceRateLimiterTests.swift */,
 				A24A4B4C28B595D8004F5052 /* BacktraceReporterTests.swift */,
@@ -1232,6 +1242,7 @@
 				F2AB636C22442B5100939BC9 /* DebuggerChecker.swift */,
 				F240531D21C5680600FC9394 /* CrashReporting.swift */,
 				0FB5786B6AC921EB9C6D6FAA /* BacktraceCrashSnapshot.swift */,
+				E9CEDB3C02B7A3BC4961214A /* BacktraceStorage.swift */,
 				F2AFB59C22274EDA00AAA1D7 /* Dispatching.swift */,
 				F282075A21CEA37A0017367F /* Repository.swift */,
 				F21211A7222348C2000B3692 /* SignalContext.swift */,
@@ -2398,6 +2409,7 @@
 				205E77DF2F15A3AA0065E445 /* BacktraceApi.swift in Sources */,
 				205E77E02F15A3AA0065E445 /* CrashReporting.swift in Sources */,
 				07417D94B7F28E84FF8EC9DD /* BacktraceCrashSnapshot.swift in Sources */,
+				9B7DEE547391EC0344A37C2F /* BacktraceStorage.swift in Sources */,
 				205E77E12F15A3AA0065E445 /* BacktraceResponse.swift in Sources */,
 				205E77E22F15A3AA0065E445 /* Date+Extensions.swift in Sources */,
 				205E77E32F15A3AA0065E445 /* MetricsRequest.swift in Sources */,
@@ -2506,6 +2518,7 @@
 				28F95BCC2252604E003936E0 /* BacktraceWatcher.swift in Sources */,
 				28F95BD72252607A003936E0 /* CrashReporting.swift in Sources */,
 				728B6474D0BF1C63A68D23A7 /* BacktraceCrashSnapshot.swift in Sources */,
+				4FCF51EC4D83A947C2A19A97 /* BacktraceStorage.swift in Sources */,
 				28F95BDA22526085003936E0 /* Repository.swift in Sources */,
 				28F95BEE225260D5003936E0 /* NetworkReachability.swift in Sources */,
 				6EB713FA276294160075D1C1 /* MetricsRequest.swift in Sources */,
@@ -2568,6 +2581,7 @@
 				A24A4B5928B595D9004F5052 /* BacktraceMetricsTest.swift in Sources */,
 				A16747E69E511274DF828F6C /* BacktraceMetricDeliveryTests.swift in Sources */,
 				82CBED699F7B220633806B21 /* BacktraceNativeOwnershipTests.swift in Sources */,
+				67334AED73145148A14DB7FD /* BacktraceStorageTests.swift in Sources */,
 				A24A4B6228B595D9004F5052 /* BacktraceFileManagerTests.swift in Sources */,
 				AFCCCE252625392300B83A28 /* ReportMetadataStorageMock.swift in Sources */,
 				A24A4B7128B595D9004F5052 /* BacktraceCredentialsTests.swift in Sources */,
@@ -2593,6 +2607,7 @@
 				F2AB63A022479FDF00939BC9 /* BacktraceApi.swift in Sources */,
 				F266B83721C77B9600D14417 /* CrashReporting.swift in Sources */,
 				ED1D114AFF8EDEC8490C0359 /* BacktraceCrashSnapshot.swift in Sources */,
+				85B40A272CB8FE0ADFC29574 /* BacktraceStorage.swift in Sources */,
 				F28162FB21EFD6AD00A12B7A /* BacktraceResponse.swift in Sources */,
 				28A65307285D1BF700306631 /* Date+Extensions.swift in Sources */,
 				6EB713F9276294160075D1C1 /* MetricsRequest.swift in Sources */,
@@ -2687,6 +2702,7 @@
 				A24A4B5828B595D9004F5052 /* BacktraceMetricsTest.swift in Sources */,
 				37496AD9EF0D52E0E4E2151C /* BacktraceMetricDeliveryTests.swift in Sources */,
 				A4D2F9147A75FEFEDD4C83C0 /* BacktraceNativeOwnershipTests.swift in Sources */,
+				6124D262E0B34B60237A7A9B /* BacktraceStorageTests.swift in Sources */,
 				20DE4B3A2D48616A0076B3F6 /* NSManagedObjectContextExtensionTests.swift in Sources */,
 				A24A4B6128B595D9004F5052 /* BacktraceFileManagerTests.swift in Sources */,
 				F229D78C223A591F008EC851 /* UrlSessionMock.swift in Sources */,
@@ -2722,6 +2738,7 @@
 				6E87F5FB27347A6E00B90B07 /* UniqueEventsPayload.swift in Sources */,
 				F240531E21C5680600FC9394 /* CrashReporting.swift in Sources */,
 				C30A15962B8C456D49C31569 /* BacktraceCrashSnapshot.swift in Sources */,
+				6F5C71DCBA343AD4E81FB8C9 /* BacktraceStorage.swift in Sources */,
 				F28162FA21EFD6AD00A12B7A /* BacktraceResponse.swift in Sources */,
 				F29CD79421FDD5E900216C59 /* BacktraceClientDelegate.swift in Sources */,
 				F240532121C578AA00FC9394 /* BacktraceLogger.swift in Sources */,
@@ -2815,6 +2832,7 @@
 				A24A4B5728B595D9004F5052 /* BacktraceMetricsTest.swift in Sources */,
 				71FA17ECBB3BFAF1067483C2 /* BacktraceMetricDeliveryTests.swift in Sources */,
 				71B85091259EF9BB590223E7 /* BacktraceNativeOwnershipTests.swift in Sources */,
+				6C5EEBCB68C6456E6AA4CE7D /* BacktraceStorageTests.swift in Sources */,
 				20DE4B392D48616A0076B3F6 /* NSManagedObjectContextExtensionTests.swift in Sources */,
 				A24A4B6028B595D9004F5052 /* BacktraceFileManagerTests.swift in Sources */,
 				F229D78D223A5920008EC851 /* UrlSessionMock.swift in Sources */,

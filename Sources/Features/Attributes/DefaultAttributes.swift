@@ -257,38 +257,34 @@ struct ApplicationInfo: AttributesSource {
     }
 }
 
-struct BreadcrumbsInfo: AttributesSource {
-    private static let stateLock = NSLock()
-    private static var state: (id: Int?, file: URL?) = (nil, nil)
-
-    static var snapshot: (id: Int?, file: URL?) {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return state
+struct BreadcrumbsInfo {
+    // Standalone collectors historically publish to all default clients.
+    // Clients with explicit storage share state only with their own collector.
+    private final class State {
+        let lock = NSLock()
+        var value: (id: Int?, file: URL?) = (nil, nil)
     }
 
-    static func update(id: Int?, file: URL?) {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        state = (id, file)
+    private static let shared = State()
+    private let state: State
+
+    init(isolated: Bool = false) {
+        state = isolated ? State() : Self.shared
     }
 
-    static var currentBreadcrumbsId: Int? { snapshot.id }
-    static var breadcrumbFile: URL? { snapshot.file }
-
-    var mutable: [String: Any?] {
-        if let currentBreadcrumbsId = BreadcrumbsInfo.currentBreadcrumbsId {
-            return ["breadcrumbs.lastId": currentBreadcrumbsId]
-        }
-        return [:]
+    var snapshot: (id: Int?, file: URL?) {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        return state.value
     }
 
-    var attachments: Attachments {
-        if let breadcrumbFile = BreadcrumbsInfo.breadcrumbFile {
-            return [breadcrumbFile]
-        }
-        return []
+    func update(id: Int?, file: URL?) {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        state.value = (id, file)
     }
+
+    static var currentBreadcrumbsId: Int? { BreadcrumbsInfo().snapshot.id }
 }
 
 // swiftlint:enable type_name

@@ -16,6 +16,7 @@ enum AttachmentsStorage {
                 self.cacheUrl = explicitDirectoryUrl
                 self.directoryUrl = explicitDirectoryUrl
                 self.fileUrl = explicitDirectoryUrl.appendingPathComponent("\(fileName)_attachments.plist")
+                try BacktraceStorage.validateItem(fileUrl, type: .typeRegular)
                 return
             }
 

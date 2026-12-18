@@ -3,6 +3,7 @@ import Foundation
 /// Native metrics with immutable per-event attributes and bounded delivery retries.
 @objc open class BacktraceMetrics: NSObject {
     private let api: BacktraceApi
+    private let breadcrumbs: BreadcrumbsInfo
     private let senderQueue: DispatchQueue?
     private let httpConfiguration: URLSessionConfiguration
     private let lock = NSLock()
@@ -14,9 +15,11 @@ import Foundation
 
     init(
         api: BacktraceApi, senderQueue: DispatchQueue? = nil,
-        httpConfiguration: URLSessionConfiguration = .ephemeral
+        httpConfiguration: URLSessionConfiguration = .ephemeral,
+        breadcrumbs: BreadcrumbsInfo = BreadcrumbsInfo()
     ) {
         self.api = api
+        self.breadcrumbs = breadcrumbs
         self.senderQueue = senderQueue
         self.httpConfiguration = httpConfiguration.copy() as! URLSessionConfiguration
         super.init()
@@ -55,7 +58,7 @@ import Foundation
         guard !isShutdown else { return false }
         // enable replaces the metrics session, as in the upstream Cocoa API.
         // Snapshot SDK device/session defaults here on the initializing thread.
-        let defaults = UniqueEvent.initialAttributes()
+        let defaults = UniqueEvent.initialAttributes(AttributesProvider(breadcrumbs: breadcrumbs))
         var initial = defaults
         initial.merge(Self.strings(attributes)) { _, supplied in supplied }
         guard let urls = try? submissionURLs(settings: settings) else {

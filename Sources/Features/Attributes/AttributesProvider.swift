@@ -20,12 +20,16 @@ final class AttributesProvider {
     func reportScope() -> (attributes: Attributes, attachments: Attachments) {
         scopeLock.lock()
         defer { scopeLock.unlock() }
-        return (allAttributes, allAttachments)
+        // A concurrent disable or re-enable must not pair one cursor with a different file.
+        let captured = breadcrumbs.snapshot
+        return (attributes + immutable + dynamicAttributes(breadcrumbId: captured.id),
+                allAttachments(breadcrumbFile: captured.file))
     }
 
     // attributes can be modified on runtime
     var attributes: Attributes = [:]
     var attachments: Attachments = []
+    let breadcrumbs: BreadcrumbsInfo
     private let attributesSources: [AttributesSource]
     private let faultInfo: FaultInfo
 
@@ -33,7 +37,8 @@ final class AttributesProvider {
         return attributesSources.map(\.immutable).merging()
     }()
 
-    init(reportHostName: Bool = false) {
+    init(reportHostName: Bool = false, breadcrumbs: BreadcrumbsInfo = BreadcrumbsInfo()) {
+        self.breadcrumbs = breadcrumbs
         faultInfo = FaultInfo()
         attributesSources = [ProcessorInfo(reportHostName: reportHostName),
                              Device(),
@@ -42,8 +47,7 @@ final class AttributesProvider {
                              NetworkInfo(),
                              LibInfo(),
                              faultInfo,
-                             ApplicationInfo(),
-                             BreadcrumbsInfo()]
+                             ApplicationInfo()]
     }
 }
 
@@ -57,14 +61,26 @@ extension AttributesProvider: SignalContext {
     }
 
     var allAttachments: Attachments {
-        attachments + attributesSources.map(\.attachments).reduce([], +)
+        allAttachments(breadcrumbFile: breadcrumbs.snapshot.file)
+    }
+
+    private func allAttachments(breadcrumbFile: URL?) -> Attachments {
+        var files = attachments + attributesSources.map(\.attachments).reduce([], +)
+        if let file = breadcrumbFile { files.append(file) }
+        return files
     }
     
     var scopedAttributes: Attributes {
         return immutable + attributes;
     }
     var dynamicAttributes: Attributes {
-        return attributesSources.map(\.mutable).merging()
+        dynamicAttributes(breadcrumbId: breadcrumbs.snapshot.id)
+    }
+
+    private func dynamicAttributes(breadcrumbId: Int?) -> Attributes {
+        var values = attributesSources.map(\.mutable).merging()
+        if let identifier = breadcrumbId { values["breadcrumbs.lastId"] = identifier }
+        return values
     }
 
     var allAttributes: Attributes {

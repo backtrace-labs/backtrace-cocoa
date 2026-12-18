@@ -73,6 +73,102 @@ final class BacktraceBreadcrumbTests: QuickSpec {
                 _ = breadcrumbs.clear()
                 breadcrumbs.disableBreadcrumbs()
             }
+            context("client storage directories") {
+                it("keeps the cursor and attachment local to each client across writes, clear and disable") {
+                    let manager = FileManager.default
+                    let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    let first = root.appendingPathComponent("first")
+                    let second = root.appendingPathComponent("second")
+                    let settings = BacktraceBreadcrumbSettings(
+                        breadcrumbLogFileName: UUID().uuidString, breadcrumbTypes: [.manual])
+                    let legacyFile = try settings.getBreadcrumbLogPath()
+                    defer {
+                        breadcrumbs.disableBreadcrumbs()
+                        try? manager.removeItem(at: root)
+                        try? manager.removeItem(at: legacyFile)
+                    }
+                    try manager.createDirectory(at: first, withIntermediateDirectories: true)
+                    try manager.createDirectory(at: second, withIntermediateDirectories: true)
+                    breadcrumbs.enableBreadcrumbs(settings)
+                    XCTAssertTrue(breadcrumbs.addBreadcrumb("legacy marker"))
+                    let legacyId = try XCTUnwrap(breadcrumbs.getCurrentBreadcrumbId)
+                    let legacyBytes = try Data(contentsOf: legacyFile)
+
+                    let left = AttributesProvider(breadcrumbs: BreadcrumbsInfo(isolated: true))
+                    let right = AttributesProvider(breadcrumbs: BreadcrumbsInfo(isolated: true))
+                    let firstLog = BacktraceBreadcrumbs(directory: first, info: left.breadcrumbs)
+                    let secondLog = BacktraceBreadcrumbs(directory: second, info: right.breadcrumbs)
+                    XCTAssertTrue(left.reportScope().attachments.isEmpty)
+                    XCTAssertNil(left.allAttributes["breadcrumbs.lastId"])
+                    firstLog.enableBreadcrumbs(settings)
+                    secondLog.enableBreadcrumbs(settings)
+                    XCTAssertTrue(firstLog.addBreadcrumb("first marker"))
+                    XCTAssertTrue(secondLog.addBreadcrumb("second marker"))
+                    let firstFile = first.appendingPathComponent(settings.breadcrumbLogFileName)
+                    let secondFile = second.appendingPathComponent(settings.breadcrumbLogFileName)
+                    let scope = left.reportScope()
+                    XCTAssertEqual(scope.attributes["breadcrumbs.lastId"] as? Int, firstLog.getCurrentBreadcrumbId)
+                    XCTAssertEqual(scope.attachments, [firstFile])
+                    XCTAssertEqual(right.attachmentPaths, [secondFile.path])
+                    XCTAssertFalse(try String(contentsOf: firstFile, encoding: .utf8).contains("second marker"))
+                    let secondBytes = try Data(contentsOf: secondFile)
+                    XCTAssertTrue(firstLog.clear())
+                    firstLog.disableBreadcrumbs()
+                    XCTAssertNil(left.allAttributes["breadcrumbs.lastId"])
+                    XCTAssertTrue(left.allAttachments.isEmpty)
+                    XCTAssertEqual(right.reportScope().attachments, [secondFile])
+                    XCTAssertEqual(try Data(contentsOf: secondFile), secondBytes)
+                    secondLog.shutdownForNativeBridge()
+                    XCTAssertNil(right.breadcrumbs.snapshot.id)
+                    XCTAssertEqual(AttributesProvider().reportScope().attachments, [legacyFile])
+                    XCTAssertEqual(BreadcrumbsInfo.currentBreadcrumbsId, legacyId)
+                    XCTAssertEqual(try Data(contentsOf: legacyFile), legacyBytes)
+                }
+
+                it("does not publish an old session's log before the first successful write") {
+                    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    let settings = BacktraceBreadcrumbSettings(breadcrumbTypes: [.manual], breadcrumbLevel: .error)
+                    let file = root.appendingPathComponent(settings.breadcrumbLogFileName)
+                    let previous = Data("previous session".utf8)
+                    try previous.write(to: file)
+                    let info = BreadcrumbsInfo(isolated: true)
+                    let log = BacktraceBreadcrumbs(directory: root, info: info)
+                    log.enableBreadcrumbs(settings)
+                    XCTAssertFalse(log.addBreadcrumb("ignored"))
+                    XCTAssertNil(info.snapshot.file)
+                    XCTAssertNil(info.snapshot.id)
+                    XCTAssertEqual(try Data(contentsOf: file), previous)
+                    XCTAssertTrue(log.addBreadcrumb("current session", level: .error))
+                    XCTAssertEqual(info.snapshot.file, file)
+                    XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("previous session"))
+                }
+
+                it("rejects escaping paths and links without falling back to default storage") {
+                    let manager = FileManager.default
+                    let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    let directory = root.appendingPathComponent("breadcrumbs")
+                    try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+                    defer { try? manager.removeItem(at: root) }
+                    let sentinel = root.appendingPathComponent("outside")
+                    let bytes = Data("untouched".utf8)
+                    try bytes.write(to: sentinel)
+                    try manager.createSymbolicLink(at: directory.appendingPathComponent("link"), withDestinationURL: sentinel)
+                    let info = BreadcrumbsInfo(isolated: true)
+                    let log = BacktraceBreadcrumbs(directory: directory, info: info)
+                    for name in ["", ".", "..", "../outside", "folder/name", "a\\b", "a\0b", "link"] {
+                        let settings = BacktraceBreadcrumbSettings(breadcrumbLogFileName: name, breadcrumbTypes: [.manual])
+                        log.enableBreadcrumbs(settings)
+                        XCTAssertFalse(log.isBreadcrumbsEnabled)
+                        XCTAssertFalse(log.addBreadcrumb("rejected"))
+                        XCTAssertNil(info.snapshot.file)
+                    }
+                    XCTAssertEqual(try Data(contentsOf: sentinel), bytes)
+                    XCTAssertEqual(try manager.contentsOfDirectory(atPath: directory.path), ["link"])
+                }
+            }
+
             context("publishing the crash snapshot") {
                 it("publishes only successful cursor changes and stops after shutdown") {
                     let observed = BacktraceBreadcrumbs()

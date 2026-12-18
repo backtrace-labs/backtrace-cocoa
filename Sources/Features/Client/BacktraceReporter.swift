@@ -21,7 +21,8 @@ final class BacktraceReporter {
     private(set) var api: BacktraceApi
     let submissionCoordinator: BacktraceSubmissionCoordinator<PersistentRepository<BacktraceReport>>
     let watcher: BacktraceWatcher<PersistentRepository<BacktraceReport>>
-    private(set) var attributesProvider: SignalContext
+    let attributesProvider: AttributesProvider
+    let storage: BacktraceStorage?
     private(set) var backtraceOomWatcher: BacktraceOomWatcher
     private let oomMode: BacktraceOomMode
     let repository: PersistentRepository<BacktraceReport>
@@ -30,11 +31,14 @@ final class BacktraceReporter {
          api: BacktraceApi,
          dbSettings: BacktraceDatabaseSettings,
          oomMode: BacktraceOomMode,
+         storage: BacktraceStorage? = nil,
          networkAvailabilityCheck: (() -> Bool)? = nil) throws {
         self.reporter = reporter
         self.api = api
         self.oomMode = oomMode
-        let repository = try PersistentRepository<BacktraceReport>(settings: dbSettings)
+        self.storage = storage
+        let repository = try PersistentRepository<BacktraceReport>(
+            settings: dbSettings, storeDirectoryUrl: storage?.database, legacyMetadataDirectoryUrl: storage?.metadata)
         // Recover claims left by the previous process only once.
         // A second live client sharing the database must not rewind work currently owned by the first client.
         try repository.recoverStaleInFlightReportsOncePerProcess()
@@ -48,7 +52,8 @@ final class BacktraceReporter {
                              submissionCoordinator: submissionCoordinator,
                              repository: repository,
                              networkAvailabilityCheck: networkAvailabilityCheck)
-        let attributesProvider = AttributesProvider(reportHostName: dbSettings.reportHostName)
+        let attributesProvider = AttributesProvider(reportHostName: dbSettings.reportHostName,
+                                                    breadcrumbs: BreadcrumbsInfo(isolated: storage != nil))
         self.attributesProvider = attributesProvider
         self.scopeLock = attributesProvider.scopeLock
         self.backtraceOomWatcher = BacktraceOomWatcher(
@@ -56,7 +61,7 @@ final class BacktraceReporter {
             crashReporter: self.reporter,
             attributes: attributesProvider,
             submissionCoordinator: submissionCoordinator,
-            oomMode: oomMode)
+            oomMode: oomMode, storage: storage)
 
     }
 
@@ -93,7 +98,7 @@ extension BacktraceReporter {
         BacktraceLogger.debug("There is a pending crash report to persist.")
         let resource: BacktraceReport
         do {
-            resource = try reporter.pendingCrashReport()
+            resource = try reporter.pendingCrashReport(storage: storage)
         } catch let BacktracePendingCrashError.invalidPayload(data, rawSidecarPaths, diagnostics, underlying) {
             do {
                 try repository.deadLetterPendingCrash(data: data,
@@ -101,7 +106,7 @@ extension BacktraceReporter {
                                                       diagnostics: diagnostics,
                                                       failure: underlying)
                 do {
-                    try reporter.purgePendingCrashReport()
+                    try reporter.purgePendingCrashReport(storage: storage)
                     BacktraceLogger.warning("Moved a recurring invalid pending crash source to the dead-letter archive.")
                 } catch {
                     BacktraceLogger.warning("Archived an invalid pending crash source but could not purge it.")
@@ -121,7 +126,7 @@ extension BacktraceReporter {
         BacktraceLogger.debug("Persisted pending crash report: \(resource.identifier)")
 
         do {
-            try reporter.purgePendingCrashReport()
+            try reporter.purgePendingCrashReport(storage: storage)
         } catch {
             // Persistence already succeeded, but the row remains ineligible until a later launch confirms that the deterministic PLCrashReporter source no longer exists.
             BacktraceLogger.warning("Persisted pending crash but could not purge its source.")
@@ -181,7 +186,7 @@ extension BacktraceReporter: BacktraceClientCustomizing {
         scopeLock.lock()
         defer { scopeLock.unlock() }
         guard !isShutdown else { return }
-        let breadcrumbs = BreadcrumbsInfo.snapshot
+        let breadcrumbs = attributesProvider.breadcrumbs.snapshot
         var attributes = attributesProvider.scopedAttributes
         var attachments = attributesProvider.attachments
         if let identifier = breadcrumbs.id {
@@ -212,10 +217,10 @@ extension BacktraceReporter {
     private func captureResource(exception: NSException?, attachmentPaths: [String], faultMessage: String?) throws -> BacktraceReport {
         scopeLock.lock()
         attributesProvider.set(faultMessage: faultMessage)
-        let attributes = attributesProvider.allAttributes
-        let paths = attachmentPaths + attributesProvider.attachmentPaths
+        let scope = attributesProvider.reportScope()
         scopeLock.unlock()
-        return try reporter.generateLiveReport(exception: exception, attributes: attributes, attachmentPaths: paths)
+        return try reporter.generateLiveReport(exception: exception, attributes: scope.attributes,
+                                               attachmentPaths: attachmentPaths + scope.attachments.map(\.path))
     }
 
     func generate(exception: NSException? = nil, attachmentPaths: [String] = [],

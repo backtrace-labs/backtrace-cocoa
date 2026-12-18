@@ -22,17 +22,17 @@ struct BacktracePendingCrashMetadata {
     let rawSidecarPaths: [String]
     let diagnostics: Attributes
 
-    static func load(fileName: String) -> BacktracePendingCrashMetadata {
+    static func load(fileName: String, directoryUrl: URL? = nil) -> BacktracePendingCrashMetadata {
         var attributes = Attributes()
         var diagnostics = Attributes()
         var rawSidecarPaths = [String]()
 
         do {
-            let config = try AttributesStorage.AttributesConfig(fileName: fileName)
+            let config = try AttributesStorage.AttributesConfig(fileName: fileName, directoryUrl: directoryUrl)
             if FileManager.default.fileExists(atPath: config.fileUrl.path) {
                 rawSidecarPaths.append(config.fileUrl.path)
             }
-            attributes = try AttributesStorage.retrieve(fileName: fileName)
+            attributes = try AttributesStorage.retrieve(fileName: fileName, directoryUrl: directoryUrl)
         } catch FileError.fileNotExists {
             // A crash may occur before the first attributes sidecar is written.
         } catch {
@@ -42,7 +42,7 @@ struct BacktracePendingCrashMetadata {
 
         var attachmentPaths = [String]()
         do {
-            let config = try AttachmentsStorage.AttachmentsConfig(fileName: fileName)
+            let config = try AttachmentsStorage.AttachmentsConfig(fileName: fileName, directoryUrl: directoryUrl)
             if FileManager.default.fileExists(atPath: config.fileUrl.path) {
                 rawSidecarPaths.append(config.fileUrl.path)
             }
@@ -111,6 +111,26 @@ enum BacktracePendingCrashError: Error {
         self.init(reporter: PLCrashReporter(configuration: config))
     }
 
+    /// Keep a caller's native settings and installation state, 
+    /// but require the same pending source as the retry database.
+    /// A different path could release an unpurged row on startup.
+    static func resolve(_ supplied: BacktraceCrashReporter? = nil, storage: BacktraceStorage?) throws -> BacktraceCrashReporter {
+        guard let storage = storage else { return supplied ?? BacktraceCrashReporter() }
+        guard let config = PLCrashReporterConfig(signalHandlerType: .BSD, symbolicationStrategy: .all,
+                                                 basePath: storage.crashes.path),
+              let reporter = PLCrashReporter(configuration: config),
+              let path = reporter.crashReportPath() else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let expected = try storage.validateCrashPath(path)
+        guard let supplied = supplied else { return BacktraceCrashReporter(reporter: reporter) }
+        guard let actual = supplied.reporter.crashReportPath(),
+              try storage.validateCrashPath(actual) == expected else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        return supplied
+    }
+
     /// Creates an instance of a crash reporter.
     /// - Parameter reporter: An instance of `PLCrashReporter` to use.
     @objc public convenience init(reporter: PLCrashReporter) {
@@ -169,16 +189,18 @@ extension BacktraceCrashReporter: CrashReporting {
     }
 
     // This function retrieves, constructs, and sends the pending crash report
-    func pendingCrashReport() throws -> BacktraceReport {
-        let report = try recoverPendingReport(data: reporter.loadPendingCrashReportDataAndReturnError())
-        BacktraceOomWatcher.clean()
+    func pendingCrashReport(storage: BacktraceStorage? = nil) throws -> BacktraceReport {
+        let report = try recoverPendingReport(data: reporter.loadPendingCrashReportDataAndReturnError(),
+                                              directoryUrl: storage?.metadata)
+        BacktraceOomStorage(storage: storage).clean()
         return report
     }
 
     /// The original payload identifies the originating process.
     /// Legacy metadata is consulted only for unmarked pending sources and for dead-letter recovery.
     func recoverPendingReport(data reportData: Data,
-                              legacyFileName: String = BacktraceCrashReporter.crashName) throws -> BacktraceReport {
+                              legacyFileName: String = BacktraceCrashReporter.crashName,
+                              directoryUrl: URL? = nil) throws -> BacktraceReport {
         do {
             let report = try BacktraceReport(pendingReport: reportData, attributes: [:], attachmentPaths: [])
             let marker = report.plCrashReport.customData
@@ -195,7 +217,7 @@ extension BacktraceCrashReporter: CrashReporting {
                     report.attributes["error.message"] = signal
                 }
             } else {
-                let metadata = BacktracePendingCrashMetadata.load(fileName: legacyFileName)
+                let metadata = BacktracePendingCrashMetadata.load(fileName: legacyFileName, directoryUrl: directoryUrl)
                 // The original reader applied the payload's JSON after loading the legacy sidecar.
                 report.attributes = metadata.attributes + report.attributes
                 report.attachmentPaths += metadata.attachmentPaths
@@ -203,7 +225,7 @@ extension BacktraceCrashReporter: CrashReporting {
             }
             return report
         } catch {
-            let metadata = BacktracePendingCrashMetadata.load(fileName: legacyFileName)
+            let metadata = BacktracePendingCrashMetadata.load(fileName: legacyFileName, directoryUrl: directoryUrl)
             throw BacktracePendingCrashError.invalidPayload(data: reportData,
                                                             rawSidecarPaths: metadata.rawSidecarPaths,
                                                             diagnostics: metadata.diagnostics,
@@ -216,17 +238,17 @@ extension BacktraceCrashReporter: CrashReporting {
         return reporter.hasPendingCrashReport()
     }
 
-    func purgePendingCrashReport() throws {
+    func purgePendingCrashReport(storage: BacktraceStorage? = nil) throws {
         // Keep metadata available if PLCrashReporter itself cannot purge. A later launch can then repeat the deterministic repository upsert without losing attributes or attachment ownership evidence.
         try reporter.purgePendingCrashReportAndReturnError()
 
         do {
-            try AttributesStorage.remove(fileName: BacktraceCrashReporter.crashName)
+            try AttributesStorage.remove(fileName: BacktraceCrashReporter.crashName, directoryUrl: storage?.metadata)
         } catch {
             BacktraceLogger.warning("Purged pending crash payload but could not remove its attributes sidecar.")
         }
         do {
-            try AttachmentsStorage.remove(fileName: BacktraceCrashReporter.crashName)
+            try AttachmentsStorage.remove(fileName: BacktraceCrashReporter.crashName, directoryUrl: storage?.metadata)
         } catch {
             BacktraceLogger.warning("Purged pending crash payload but could not remove its attachment-bookmark sidecar.")
         }

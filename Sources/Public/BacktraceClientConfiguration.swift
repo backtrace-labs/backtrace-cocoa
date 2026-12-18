@@ -18,6 +18,12 @@ import Foundation
     /// and https://help.backtrace.io/troubleshooting/what-is-a-submission-token .
     @objc public let credentials: BacktraceCredentials
 
+    /// An absolute file URL for a dedicated, local SDK directory, captured when creating the client.
+    /// Nil preserves the existing SDK locations. Reuse the same directory on each launch to replay queued reports.
+    /// Changing directories does not migrate or remove a previous store.
+    /// If supplying a crash reporter, use the native-crashes child directory as its base path.
+    @objc public var storageDirectory: URL?
+
     /// Database settings.
     @objc public var dbSettings: BacktraceDatabaseSettings = BacktraceDatabaseSettings()
 
