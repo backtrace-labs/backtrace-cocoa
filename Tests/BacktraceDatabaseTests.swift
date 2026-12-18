@@ -78,6 +78,19 @@ private final class RepositoryFileLockProcess {
 }
 #endif
 
+/// Observe each committed insert while the repository transaction still excludes automatic eviction.
+private final class RepositoryInsertCounts {
+    private(set) var counts = [Int]()
+
+    func save(_ context: NSManagedObjectContext) throws {
+        let inserted = !context.insertedObjects.isEmpty
+        try context.save()
+        guard inserted else { return }
+        let request = NSFetchRequest<NSManagedObject>(entityName: BacktraceReport.entityName)
+        counts.append(try context.count(for: request))
+    }
+}
+
 // Keep these repository scenarios in one spec so they share a serial on-disk lifecycle.
 // swiftlint:disable:next type_body_length
 final class BacktraceDatabaseTests: QuickSpec {
@@ -1853,9 +1866,11 @@ final class BacktraceDatabaseTests: QuickSpec {
                         overflowRepository = nil
                         try? FileManager.default.removeItem(at: storeDirectory)
                     }
+                    let inserts = RepositoryInsertCounts()
                     overflowRepository = try PersistentRepository<BacktraceReport>(
                         settings: settings,
                         startupReconciliation: { _ in },
+                        contextSave: inserts.save,
                         maintenanceRetryDelay: .milliseconds(50),
                         storeDirectoryUrl: storeDirectory,
                         deliveryOwnerToken: "insert-overflow-owner",
@@ -1866,7 +1881,7 @@ final class BacktraceDatabaseTests: QuickSpec {
                     try overflowRepository.save(protected)
                     expect(try overflowRepository.claimRetrySubmission(protected)).toNot(beNil())
                     try overflowRepository.save(overflow)
-                    expect(try overflowRepository.countResources()).to(equal(2))
+                    expect(inserts.counts).to(equal([1, 2]))
 
                     expect { try overflowRepository.countResources() }.toEventually(
                         equal(1),
@@ -2901,9 +2916,11 @@ final class BacktraceDatabaseTests: QuickSpec {
                         isolatedRepository = nil
                         try? FileManager.default.removeItem(at: storeDirectory)
                     }
+                    let inserts = RepositoryInsertCounts()
                     isolatedRepository = try PersistentRepository<BacktraceReport>(
                         settings: settings,
                         startupReconciliation: { _ in },
+                        contextSave: inserts.save,
                         storeDirectoryUrl: storeDirectory
                     )
                     let quarantined = try BacktraceReport(
@@ -2928,7 +2945,7 @@ final class BacktraceDatabaseTests: QuickSpec {
 
                     let eligible = try crashReporter.generateLiveReport(attributes: [:])
                     try isolatedRepository.save(eligible)
-                    expect(try isolatedRepository.countResources()).to(equal(2))
+                    expect(inserts.counts).to(equal([1, 2]))
                     try isolatedRepository.reconcileStorage()
 
                     expect(try isolatedRepository.getAll().map(\.identifier))
