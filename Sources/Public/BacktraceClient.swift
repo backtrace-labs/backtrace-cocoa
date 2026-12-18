@@ -31,7 +31,7 @@ private final class BacktraceCompletionGate {
 
 #if os(iOS) || os(OSX) || targetEnvironment(macCatalyst)
     /// Breadcrumbs class instance
-    @objc private let breadcrumbsInstance: BacktraceBreadcrumbs = BacktraceBreadcrumbs()
+    @objc private let breadcrumbsInstance: BacktraceBreadcrumbs
 #endif
 
     private let reporter: BacktraceReporter
@@ -75,15 +75,7 @@ private final class BacktraceCompletionGate {
     /// - Parameter configuration: `BacktraceClient`s configuration.
     /// - Throws: throws an error in case of failure.
     @objc public convenience init(configuration: BacktraceClientConfiguration) throws {
-        if let loggingDestinations = configuration.loggingDestinations {
-            BacktraceLogger.setDestinations(loggingDestinations)
-        }
-        let api = BacktraceApi(credentials: configuration.credentials,
-                               reportsPerMin: configuration.reportsPerMin)
-        let reporter = try BacktraceReporter(reporter: BacktraceCrashReporter(), api: api,
-                                             dbSettings: configuration.dbSettings, oomMode: configuration.oomMode)
-        try self.init(configuration: configuration, debugger: DebuggerChecker.self, reporter: reporter,
-                      dispatcher: Dispatcher(), api: api)
+        try self.init(configuration: configuration, suppliedReporter: nil)
     }
 
     /// Initialize `BacktraceClient` with `BacktraceClientConfiguration` instance. Allows to configure `BacktraceClient`
@@ -93,15 +85,23 @@ private final class BacktraceCompletionGate {
     /// - Parameter crashReporter: Instance of the crash reporter to inject.
     /// - Throws: throws an error in case of failure.
     @objc public convenience init(configuration: BacktraceClientConfiguration, crashReporter: BacktraceCrashReporter) throws {
+        try self.init(configuration: configuration, suppliedReporter: crashReporter)
+    }
+
+    convenience init(configuration: BacktraceClientConfiguration, suppliedReporter: BacktraceCrashReporter?,
+                     debugger: DebuggerChecking.Type = DebuggerChecker.self) throws {
         if let loggingDestinations = configuration.loggingDestinations {
             BacktraceLogger.setDestinations(loggingDestinations)
         }
+        let storage = try configuration.storageDirectory.map { try BacktraceStorage(root: $0) }
+        let crashReporter = try BacktraceCrashReporter.resolve(suppliedReporter, storage: storage)
         let api = BacktraceApi(credentials: configuration.credentials,
                                reportsPerMin: configuration.reportsPerMin)
         let reporter = try BacktraceReporter(reporter: crashReporter, api: api,
-                                             dbSettings: configuration.dbSettings, oomMode: configuration.oomMode)
+                                             dbSettings: configuration.dbSettings, oomMode: configuration.oomMode,
+                                             storage: storage)
 
-        try self.init(configuration: configuration, debugger: DebuggerChecker.self, reporter: reporter,
+        try self.init(configuration: configuration, debugger: debugger, reporter: reporter,
                       dispatcher: Dispatcher(), api: api)
     }
 
@@ -113,7 +113,11 @@ private final class BacktraceCompletionGate {
         self.reporter = reporter
         self.configuration = configuration
         self.reportingPolicy = ReportingPolicy(configuration: configuration, debuggerChecker: debugger)
-        self.metricsInstance = BacktraceMetrics(api: api)
+        let breadcrumbs = reporter.attributesProvider.breadcrumbs
+        self.metricsInstance = BacktraceMetrics(api: api, breadcrumbs: breadcrumbs)
+#if os(iOS) || os(OSX) || targetEnvironment(macCatalyst)
+        self.breadcrumbsInstance = BacktraceBreadcrumbs(directory: reporter.storage?.breadcrumbs, info: breadcrumbs)
+#endif
 
         super.init()
         if let delegate = configuration.delegate {

@@ -17,6 +17,128 @@ private enum RepositoryFileTestError: Error {
     case subprocessLeaseUnavailable
 }
 
+final class RepositoryNamespaceTests: XCTestCase {
+    private typealias Store = PersistentRepository<BacktraceReport>
+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    override func tearDownWithError() throws {
+        if FileManager.default.fileExists(atPath: directory.path) {
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    private func openStore(in root: URL) throws -> Store {
+        return try Store(settings: BacktraceDatabaseSettings(),
+                         storeDirectoryUrl: root.appendingPathComponent("database"),
+                         legacyMetadataDirectoryUrl: root.appendingPathComponent("metadata"))
+    }
+
+    func testScopedSidecarsNeverReadImportOrDeleteFromTheDefaultCache() throws {
+        let report = try BacktraceCrashReporter().generateLiveReport(attributes: [:])
+        let name = report.identifier.uuidString
+        let legacy = directory.appendingPathComponent("metadata")
+        try AttributesStorage.store(["scope": "default"], fileName: name)
+        defer { try? AttributesStorage.remove(fileName: name) }
+
+        let writer = try openStore(in: directory)
+        defer { writer.shutdownForNativeBridge() }
+        try writer.save(report)
+        try AttributesStorage.remove(fileName: name, directoryUrl: writer.metadataDirectoryUrl)
+        let missing = try XCTUnwrap(writer.getAll().first)
+        XCTAssertTrue(missing.attributes.isEmpty)
+        try writer.reconcileStorage()
+        XCTAssertThrowsError(try AttributesStorage.retrieve(fileName: name, directoryUrl: writer.metadataDirectoryUrl))
+        try AttributesStorage.store(["scope": "local"], fileName: name, directoryUrl: legacy)
+        XCTAssertEqual(try writer.get().first?.attributes["scope"] as? String, "local")
+        writer.shutdownForNativeBridge()
+
+        let reader = try openStore(in: directory)
+        defer { reader.shutdownForNativeBridge() }
+        XCTAssertThrowsError(try AttributesStorage.retrieve(fileName: name, directoryUrl: legacy))
+        let row = try XCTUnwrap(reader.getLatest().first)
+        XCTAssertEqual(row.attributes["scope"] as? String, "local")
+        try AttributesStorage.store(["scope": "stale"], fileName: name, directoryUrl: legacy)
+        let claim = try XCTUnwrap(reader.claimRetrySubmission(row))
+        XCTAssertEqual(claim.attributes["scope"] as? String, "local")
+        try reader.delete(claim)
+        XCTAssertThrowsError(try AttributesStorage.retrieve(fileName: name, directoryUrl: legacy))
+        XCTAssertEqual(try AttributesStorage.retrieve(fileName: name)["scope"] as? String, "default")
+    }
+
+    func testUnscopedRepositoryKeepsLegacyMetadataMigration() throws {
+        let report = try BacktraceCrashReporter().generateLiveReport(attributes: [:])
+        let name = report.identifier.uuidString
+        let store = try Store(settings: BacktraceDatabaseSettings(), storeDirectoryUrl: directory)
+        defer { store.shutdownForNativeBridge() }
+        try store.save(report)
+        try AttributesStorage.remove(fileName: name, directoryUrl: store.metadataDirectoryUrl)
+        try AttributesStorage.store(["scope": "default"], fileName: name)
+        defer { try? AttributesStorage.remove(fileName: name) }
+        XCTAssertEqual(try store.getAll().first?.attributes["scope"] as? String, "default")
+        try store.reconcileStorage()
+        XCTAssertThrowsError(try AttributesStorage.retrieve(fileName: name))
+        XCTAssertEqual(try store.getLatest().first?.attributes["scope"] as? String, "default")
+    }
+
+    func testSameIdentifierInSeparateRootsHasIndependentClaimsAndLeases() throws {
+        let first = directory.appendingPathComponent("first")
+        let second = directory.appendingPathComponent("second")
+        let writer = try openStore(in: first)
+        defer { writer.shutdownForNativeBridge() }
+        let peer = try openStore(in: first)
+        defer { peer.shutdownForNativeBridge() }
+        let sibling = try openStore(in: second)
+        defer { sibling.shutdownForNativeBridge() }
+        let token = writer.deliveryOwnerTokenForTesting
+        XCTAssertEqual(peer.deliveryOwnerTokenForTesting, token)
+        XCTAssertNotEqual(sibling.deliveryOwnerTokenForTesting, token)
+        let lease = first.appendingPathComponent("database/BacktraceReportLocks/Leases/\(token).lock")
+        let report = try BacktraceCrashReporter().generateLiveReport(attributes: ["scope": "first"])
+        try writer.save(report)
+        report.attributes["scope"] = "second"
+        try sibling.save(report)
+        let row = try XCTUnwrap(writer.getLatest().first)
+        XCTAssertEqual(try writer.claimRetrySubmission(row)?.attributes["scope"] as? String, "first")
+        writer.shutdownForNativeBridge()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lease.path))
+        XCTAssertTrue(try peer.getLatest().isEmpty)
+        let other = try XCTUnwrap(sibling.getLatest().first)
+        XCTAssertEqual(other.identifier, report.identifier)
+        XCTAssertEqual(try sibling.claimRetrySubmission(other)?.attributes["scope"] as? String, "second")
+        peer.shutdownForNativeBridge()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lease.path))
+        let reopened = try openStore(in: first)
+        defer { reopened.shutdownForNativeBridge() }
+        XCTAssertEqual(try reopened.getLatest().first?.attributes["scope"] as? String, "first")
+    }
+
+    func testContainerMoveRepairsNestedPathsOnlyWithinTheOriginalNamespace() throws {
+        let homes = directory.appendingPathComponent("Containers/Data/Application")
+        let old = homes.appendingPathComponent(UUID().uuidString)
+        let new = homes.appendingPathComponent(UUID().uuidString)
+        let suffix = "Library/Application Support/Backtrace/first"
+        let writer = try openStore(in: old.appendingPathComponent(suffix))
+        defer { writer.shutdownForNativeBridge() }
+        let input = directory.appendingPathComponent("source.txt")
+        let bytes = Data("original".utf8)
+        try bytes.write(to: input)
+        let report = try BacktraceCrashReporter().generateLiveReport(attributes: [:], attachmentPaths: [input.path])
+        try writer.save(report)
+        let saved = try XCTUnwrap(report.attachmentPaths.first)
+        writer.shutdownForNativeBridge()
+        try FileManager.default.moveItem(at: old, to: new)
+        try FileManager.default.removeItem(at: input)
+
+        let reader = try openStore(in: new.appendingPathComponent(suffix))
+        defer { reader.shutdownForNativeBridge() }
+        let moved = try XCTUnwrap(reader.getLatest().first?.attachmentPaths.first)
+        XCTAssertEqual(moved, saved.replacingOccurrences(of: old.lastPathComponent, with: new.lastPathComponent))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: moved)), bytes)
+        let foreign = saved.replacingOccurrences(of: "/first/", with: "/other/")
+        XCTAssertEqual(try reader.attachmentStore.relocatedPath(foreign, reportIdentifier: report.identifier), foreign)
+    }
+}
+
 #if canImport(Darwin)
 private func openDarwinFileDescriptorCount() -> Int {
     return (0..<Darwin.getdtablesize()).reduce(into: 0) { count, descriptor in

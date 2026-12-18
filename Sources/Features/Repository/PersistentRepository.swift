@@ -32,7 +32,7 @@ private final class RepositoryAdvisoryFileLock {
     private var lockDepth = 0
 
     init(url: URL) throws {
-        descriptor = Darwin.open(url.path, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR))
+        descriptor = Darwin.open(url.path, O_CREAT | O_RDWR | O_NOFOLLOW, mode_t(S_IRUSR | S_IWUSR))
         guard descriptor >= 0 else {
             throw RepositoryFileLockError.openFailed(errno)
         }
@@ -100,7 +100,7 @@ private final class RepositoryProcessLease {
                                                 withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: FileProtectionType.none])
         leaseUrl = Self.leaseUrl(directoryUrl: directoryUrl, owner: token)
-        descriptor = Darwin.open(leaseUrl.path, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR))
+        descriptor = Darwin.open(leaseUrl.path, O_CREAT | O_RDWR | O_NOFOLLOW, mode_t(S_IRUSR | S_IWUSR))
         guard descriptor >= 0 else {
             throw RepositoryFileLockError.openFailed(errno)
         }
@@ -136,7 +136,7 @@ private final class RepositoryProcessLease {
         }
         guard UUID(uuidString: owner) != nil else { return false }
         let leaseUrl = Self.leaseUrl(directoryUrl: directoryUrl, owner: owner)
-        let candidateDescriptor = Darwin.open(leaseUrl.path, O_RDWR)
+        let candidateDescriptor = Darwin.open(leaseUrl.path, O_RDWR | O_NOFOLLOW)
         guard candidateDescriptor >= 0 else {
             // Only a missing lease proves abandonment.
             // Permission, descriptor-exhaustion, and I/O failures leave liveness unknown, so defer recovery rather than risk a duplicate send.
@@ -164,7 +164,7 @@ private final class RepositoryProcessLease {
             leaseUrl.pathExtension == "lock" &&
             leaseUrl.lastPathComponent != "\(token).lock" &&
             UUID(uuidString: leaseUrl.deletingPathExtension().lastPathComponent) != nil {
-            let candidateDescriptor = Darwin.open(leaseUrl.path, O_RDWR)
+            let candidateDescriptor = Darwin.open(leaseUrl.path, O_RDWR | O_NOFOLLOW)
             guard candidateDescriptor >= 0 else { continue }
             if setRepositoryFileLock(candidateDescriptor, command: F_SETLK, type: Int16(F_WRLCK)) == 0 {
                 _ = setRepositoryFileLock(candidateDescriptor, command: F_SETLK, type: Int16(F_UNLCK))
@@ -308,7 +308,7 @@ protocol PersistentStorable: AnyObject {
     /// Live reports have no identity until a later repository fetch.
     var persistedObjectURI: URL? { get }
 
-    init(managedObject: ManagedObjectType, metadataDirectoryUrl: URL?) throws
+    init(managedObject: ManagedObjectType, metadataDirectoryUrl: URL?, legacyMetadataDirectoryUrl: URL?) throws
 }
 
 enum PersistedReportState: Int16 {
@@ -381,6 +381,8 @@ final class PersistentRepository<Resource: PersistentStorable> {
     let url: URL
     let attachmentStore: RepositoryAttachmentStore
     let metadataDirectoryUrl: URL
+    /// Only the default namespace can fall back to the original bundle-wide metadata cache.
+    private let legacyMetadataDirectoryUrl: URL?
     /// Explicitly released during native shutdown even though Unity retains the client for process lifetime.
     /// The participant-counted registry retires the advisory lock and lease synchronously when its final handle leaves.
     private var repositorySharedStateHandle: RepositorySharedStateHandle?
@@ -424,8 +426,10 @@ final class PersistentRepository<Resource: PersistentStorable> {
          maintenanceRetryDelay: DispatchTimeInterval = .seconds(1),
          capacityReconciliationDidRun: ((PersistentRepository<Resource>) -> Void)? = nil,
          storeDirectoryUrl: URL? = nil,
+         legacyMetadataDirectoryUrl: URL? = nil,
          deliveryOwnerToken: String? = nil,
          deliveryOwnerIsAlive: ((String) -> Bool)? = nil) throws {
+        self.legacyMetadataDirectoryUrl = legacyMetadataDirectoryUrl
         let resolvedStoreDirectoryUrl: URL
         if let requestedStoreDirectoryUrl = storeDirectoryUrl {
             resolvedStoreDirectoryUrl = requestedStoreDirectoryUrl
@@ -1121,6 +1125,12 @@ extension PersistentRepository: Repository {
         }
     }
     
+    private func materializeResource(_ object: Resource.ManagedObjectType) throws -> Resource {
+        return try Resource(managedObject: object,
+                            metadataDirectoryUrl: metadataDirectoryUrl,
+                            legacyMetadataDirectoryUrl: legacyMetadataDirectoryUrl)
+    }
+
     /// Fetches all stored resources from the database
     /// - Returns: [Resource]
     /// - Throws: Any error from the fetch request or object initialization
@@ -1128,8 +1138,7 @@ extension PersistentRepository: Repository {
         return try withTransaction {
             try backgroundContext.performAndWaitThrowing {
                 let resources = try _getResourcesLocked()
-                return try resources.map { try Resource(managedObject: $0,
-                                                        metadataDirectoryUrl: metadataDirectoryUrl) }
+                return try resources.map(materializeResource)
             }
         }
     }
@@ -1149,9 +1158,7 @@ extension PersistentRepository: Repository {
                 let resources = try _getResourcesLocked(sortDescriptors: sortDescriptors,
                                                         predicate: predicate,
                                                         fetchLimit: fetchLimit)
-                return try resources.prefix(fetchLimit ?? resources.count).map {
-                    try Resource(managedObject: $0, metadataDirectoryUrl: metadataDirectoryUrl)
-                }
+                return try resources.prefix(fetchLimit ?? resources.count).map(materializeResource)
             }
         }
     }
@@ -1326,10 +1333,7 @@ extension PersistentRepository: Repository {
                     // while the same transaction that owns the state transition is held.
                     // Constructing first ensures a decoding failure cannot strand the row
                     // in an in-flight state.
-                    let claimedResource = try Resource(
-                        managedObject: managedObject,
-                        metadataDirectoryUrl: metadataDirectoryUrl
-                    )
+                    let claimedResource = try materializeResource(managedObject)
                     setDeliveryStateLocked(inFlightState, on: managedObject)
                     setDeliveryOwnerLocked(deliveryOwnerToken, on: managedObject)
                     try contextSave(backgroundContext)
@@ -1397,10 +1401,7 @@ extension PersistentRepository: Repository {
 
         for object in objects {
             do {
-                resources.append(
-                    try Resource(managedObject: object,
-                                 metadataDirectoryUrl: metadataDirectoryUrl)
-                )
+                resources.append(try materializeResource(object))
             } catch {
                 archiveInvalidPersistedObjectBestEffort(object, failure: error)
                 invalidObjects.append(object)
@@ -1756,8 +1757,9 @@ extension PersistentRepository: Repository {
             do {
                 try AttributesStorage.remove(fileName: identifier.uuidString,
                                              directoryUrl: metadataDirectoryUrl)
-                // Remove the 2.1.0-and-earlier cache-backed sidecar after a repository row is deleted.
-                try? AttributesStorage.remove(fileName: identifier.uuidString)
+                // Remove only the legacy sidecar belonging to this repository's namespace.
+                try? AttributesStorage.remove(fileName: identifier.uuidString,
+                                              directoryUrl: legacyMetadataDirectoryUrl)
             } catch {
                 BacktraceLogger.warning("Unable to remove persisted attributes for report \(identifier).")
             }
@@ -1801,13 +1803,15 @@ extension PersistentRepository: Repository {
                     directoryUrl: metadataDirectoryUrl
                 )
                 guard !FileManager.default.fileExists(atPath: repositoryConfig.fileUrl.path),
-                      let legacyAttributes = try? AttributesStorage.retrieve(fileName: identifier.uuidString) else {
+                      let legacyAttributes = try? AttributesStorage.retrieve(fileName: identifier.uuidString,
+                                                                             directoryUrl: legacyMetadataDirectoryUrl) else {
                     continue
                 }
                 try AttributesStorage.store(legacyAttributes,
                                             fileName: identifier.uuidString,
                                             directoryUrl: metadataDirectoryUrl)
-                try? AttributesStorage.remove(fileName: identifier.uuidString)
+                try? AttributesStorage.remove(fileName: identifier.uuidString,
+                                              directoryUrl: legacyMetadataDirectoryUrl)
             } catch {
                 cleanupSucceeded = false
                 BacktraceLogger.warning("Deferred retry metadata migration after cleanup failed.")
@@ -1824,6 +1828,7 @@ extension PersistentRepository: Repository {
             guard let identifier = UUID(uuidString: fileUrl.deletingPathExtension().lastPathComponent),
                   !reportIdentifiers.contains(identifier) else { continue }
             do {
+                try BacktraceStorage.validateItem(fileUrl, type: .typeRegular)
                 try FileManager.default.removeItem(at: fileUrl)
             } catch {
                 cleanupSucceeded = false

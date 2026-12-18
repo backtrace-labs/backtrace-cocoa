@@ -54,7 +54,7 @@ import CrashReporter
                       identifier: BacktraceReportIdentifier.pendingReportIdentifier(for: report))
     }
     
-    init(managedObject: Crash, metadataDirectoryUrl: URL?) throws {
+    init(managedObject: Crash, metadataDirectoryUrl: URL?, legacyMetadataDirectoryUrl: URL? = nil) throws {
         // Read persisted fields through KVC so a malformed transformable value is a recoverable materialization failure
         // instead of a forced cast in the generated `[String]?` Core Data accessor.
         guard let reportData = managedObject.value(forKey: "reportData") as? Data,
@@ -70,8 +70,9 @@ import CrashReporter
         do {
             self.attributes = try AttributesStorage.retrieve(fileName: identifier.uuidString, directoryUrl: metadataDirectoryUrl)
         } catch FileError.fileNotExists where metadataDirectoryUrl != nil {
-            // Legacy rows may have metadata in the default domain. Only an absent file in the owned domain permits this fallback.
-            self.attributes = (try? AttributesStorage.retrieve(fileName: identifier.uuidString)) ?? [:]
+            // Only a missing sidecar permits fallback, and only inside the same namespace.
+            self.attributes = (try? AttributesStorage.retrieve(fileName: identifier.uuidString,
+                                                               directoryUrl: legacyMetadataDirectoryUrl)) ?? [:]
         } catch {
             self.attributes = [:]
         }

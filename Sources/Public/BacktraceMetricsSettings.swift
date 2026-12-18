@@ -3,10 +3,10 @@ import Foundation
 /// Backtrace error-free metrics settings
 @objc public class BacktraceMetricsSettings: NSObject {
 
-    /// Max events count, will attempt to submit metrics when this limit is reached
+    /// Maximum retained event records. Reaching the threshold requests a batch.
     @objc public var maxEventsCount: Int = 350
 
-    /// Time interval in seconds between sending metrics reports. `0` disables auto-send of metrics
+    /// Interval in seconds between scheduled send attempts. Zero leaves startup, explicit and threshold sends enabled.
     /// Default: 30 minutes (1800 seconds)
     @objc public var timeInterval: Int = 1800
 
@@ -17,6 +17,6 @@ import Foundation
     /// Maximum number of retries. Default `3`.
     @objc public var retryLimit: Int = 3
 
-    /// Custom submission URL. If null or empty will use default Backtrace metrics submission URL.
+    /// Custom submission URL. An empty value uses the default HTTPS metrics service.
     @objc public var customSubmissionUrl: String = ""
 }

@@ -323,8 +323,8 @@ private final class PreparedCaptureDriver: CrashReporting {
     func publishScope(attributes: Attributes, attachments: Attachments) {}
     func hasPendingCrashes() -> Bool { false }
     func enableCrashReporting() throws {}
-    func purgePendingCrashReport() throws {}
-    func pendingCrashReport() throws -> BacktraceReport { throw CocoaError(.fileNoSuchFile) }
+    func purgePendingCrashReport(storage: BacktraceStorage?) throws {}
+    func pendingCrashReport(storage: BacktraceStorage?) throws -> BacktraceReport { throw CocoaError(.fileNoSuchFile) }
     func generateLiveReport(exception: NSException?, attributes: Attributes, attachmentPaths: [String]) throws -> BacktraceReport {
         let native = PayloadReporter(configuration: PLCrashReporterConfig(signalHandlerType: .BSD, symbolicationStrategy: []))!
         native.customData = try JSONSerialization.data(withJSONObject: ["filtered":"original-private"])

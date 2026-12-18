@@ -112,15 +112,14 @@ final class RepositoryAttachmentStore {
     func relocatedPath(_ path: String, reportIdentifier: UUID) throws -> String {
         let root = Self.components(rootUrl.path)
         let saved = Self.components(path)
-        guard root.suffix(3) == ["Library", "Application Support", "BacktraceAttachments"],
-              root.dropLast(4).suffix(3) == ["Containers", "Data", "Application"],
-              saved.count == root.count + 3 else { return path }
-        let container = root.count - 4
-        guard saved.prefix(container) == root.prefix(container),
-              saved[container] != root[container],
+        // A custom storage root can be nested. Preserve the entire path below the container,
+        // including the namespace and database directories. Never translate between roots.
+        guard saved.count == root.count + 3,
+              let container = root.indices.first(where: { root[$0] != saved[$0] }),
+              root.prefix(container).suffix(3) == ["Containers", "Data", "Application"],
               UUID(uuidString: root[container]) != nil,
               UUID(uuidString: saved[container]) != nil,
-              saved[(container + 1)..<root.count] == root.suffix(3),
+              saved[(container + 1)..<root.count] == root[(container + 1)...],
               saved[root.count] == reportIdentifier.uuidString else { return path }
 
         let generation = saved[root.count + 1]

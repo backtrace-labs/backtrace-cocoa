@@ -69,6 +69,18 @@ import Foundation
     var scopeDidChange: (() -> Void)?
     private var shutdownRequested = false
     private var retainedShutdownObserver: BacktraceNotificationObserver?
+    private let directory: URL?
+    private let info: BreadcrumbsInfo
+
+    public override convenience init() {
+        self.init(directory: nil, info: BreadcrumbsInfo())
+    }
+
+    init(directory: URL?, info: BreadcrumbsInfo) {
+        self.directory = directory
+        self.info = info
+        super.init()
+    }
 
     public func enableBreadcrumbs(_ breadcrumbSettings: BacktraceBreadcrumbSettings = BacktraceBreadcrumbSettings()) {
         lifecycleLock.lock()
@@ -77,7 +89,8 @@ import Foundation
             return
         }
         do {
-            let manager = try BacktraceBreadcrumbsLogManager(breadcrumbSettings: breadcrumbSettings)
+            let manager = try BacktraceBreadcrumbsLogManager(breadcrumbSettings: breadcrumbSettings,
+                                                            directory: directory, info: info)
             backtraceNotificationObserver?.disableNotificationObserver()
             backtraceNotificationObserver = nil
             breadcrumbLevel = breadcrumbSettings.breadcrumbLevel
@@ -114,7 +127,7 @@ import Foundation
         breadcrumbsLogManager = nil
         breadcrumbTypes = nil
         breadcrumbLevel = nil
-        BreadcrumbsInfo.update(id: nil, file: nil)
+        info.update(id: nil, file: nil)
     }
 
     public func addBreadcrumb(_ message: String,

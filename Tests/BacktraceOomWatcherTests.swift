@@ -8,7 +8,7 @@ import Quick
 
 extension BacktraceOomWatcher {
     /// BacktraceOomWatcher now performs all work asynchronously on its dedicated serial queue.
-    /// The original unit‑tests assume that the start(), handleLowMemoryWarning() and appChangedState(_:) invocations finish synchronously, so their assertions run before the queue has persisted state or updated the static attributes/attachments.
+    /// The original unit‑tests assume that the start(), handleLowMemoryWarning() and appChangedState(_:) invocations finish synchronously, so their assertions run before the queue has persisted state or updated the persisted attributes/attachments.
     /// **test‑only**
     /// Blocks until all queued tasks have completed.
     func flushQueue() {
@@ -20,6 +20,7 @@ class BacktraceOomWatcherTests: QuickSpec {
 
     override func spec() {
         describe("BacktraceOomWatcher") {
+            let store = BacktraceOomStorage()
             var oomWatcher: BacktraceOomWatcher?
             let urlSession = URLSessionMock()
             let credentials =
@@ -41,7 +42,7 @@ class BacktraceOomWatcherTests: QuickSpec {
                                                  backtraceApi: backtraceApi,
                                                  oomMode: .full)
                 try repository.clear()
-                BacktraceOomWatcher.clean()
+                store.clean()
 
                 urlSession.response = MockConnectionErrorResponse()
             }
@@ -57,8 +58,8 @@ class BacktraceOomWatcherTests: QuickSpec {
                     expect { savedState?.osVersion }.to(equal(ProcessInfo.processInfo.operatingSystemVersionString))
                     expect { savedState?.debugger }.to(equal(DebuggerChecker.isAttached()))
                     expect { savedState?.memoryWarningReceived }.to(beFalse())
-                    expect { BacktraceOomWatcher.reportAttributes }.to(beNil())
-                    expect { BacktraceOomWatcher.reportAttachments }.to(beNil())
+                    expect { store.reportAttributes }.to(beNil())
+                    expect { store.reportAttachments }.to(beNil())
                 }
                 it("application state change results in updated state file") {
 
@@ -76,8 +77,8 @@ class BacktraceOomWatcherTests: QuickSpec {
                     let savedState = oomWatcher?._loadPreviousState()
 
                     expect { savedState?.memoryWarningReceived }.to(beTrue())
-                    expect { BacktraceOomWatcher.reportAttributes }.toNot(beNil())
-                    expect { BacktraceOomWatcher.reportAttachments?.first?.path }.to(contain("newfile"))
+                    expect { store.reportAttributes }.toNot(beNil())
+                    expect { store.reportAttachments?.first?.path }.to(contain("newfile"))
                 }
                 it("calling handleLowMemory again within quiet times is noop") {
 
@@ -103,8 +104,8 @@ class BacktraceOomWatcherTests: QuickSpec {
                     
                     oomWatcher?.flushQueue()
 
-                    expect { BacktraceOomWatcher.reportAttachments }.to(beEmpty())
-                    expect { BacktraceOomWatcher.reportAttributes?["should-not"] }.to(beNil())
+                    expect { store.reportAttachments }.to(beEmpty())
+                    expect { store.reportAttributes?["should-not"] }.to(beNil())
 
                     // after sleeping for the quietTime interval, it should add new attachments and attributes
                     Thread.sleep(forTimeInterval: 0.5)
@@ -118,8 +119,8 @@ class BacktraceOomWatcherTests: QuickSpec {
 
                     oomWatcher?.handleLowMemoryWarning()
                     oomWatcher?.flushQueue()
-                    expect { BacktraceOomWatcher.reportAttachments?.first?.path }.to(contain("should-be-added"))
-                    expect { BacktraceOomWatcher.reportAttributes?["should"] }.toNot(beNil())
+                    expect { store.reportAttachments?.first?.path }.to(contain("should-be-added"))
+                    expect { store.reportAttributes?["should"] }.toNot(beNil())
                 }
 
                 it("stops queued submission and future state work idempotently") {
@@ -136,10 +137,10 @@ class BacktraceOomWatcherTests: QuickSpec {
 
                     expect(oomWatcher?.isShutdown).to(beTrue())
                     expect(oomWatcher?._sendPendingOomReports()).to(beFalse())
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
-                    expect(BacktraceOomWatcher.reportAttributes).to(beNil())
-                    expect(BacktraceOomWatcher.reportAttachments).to(beNil())
+                    expect(store.reportAttributes).to(beNil())
+                    expect(store.reportAttachments).to(beNil())
                     expect(urlSession.requestCount).to(equal(0))
                 }
 
@@ -149,8 +150,8 @@ class BacktraceOomWatcherTests: QuickSpec {
                     previousState.memoryWarningReceived = true
                     previousState.sessionIdentifier = "previous-session"
                     let markerData = try PropertyListEncoder().encode(previousState)
-                    try markerData.write(to: BacktraceOomWatcher.oomFileURL!, options: .atomic)
-                    BacktraceOomWatcher.reportAttributes = ["previous": "pending"]
+                    try markerData.write(to: store.oomFileURL!, options: .atomic)
+                    store.reportAttributes = ["previous": "pending"]
 
                     oomWatcher?.shutdown()
                     oomWatcher?.start()
@@ -159,7 +160,7 @@ class BacktraceOomWatcherTests: QuickSpec {
                     let retainedState = oomWatcher?._loadPreviousState()
                     expect(retainedState?.sessionIdentifier).to(equal("previous-session"))
                     expect(retainedState?.memoryWarningReceived).to(beTrue())
-                    expect(BacktraceOomWatcher.reportAttributes?["previous"] as? String)
+                    expect(store.reportAttributes?["previous"] as? String)
                         .to(equal("pending"))
                     expect(urlSession.requestCount).to(equal(0))
                 }
@@ -169,14 +170,14 @@ class BacktraceOomWatcherTests: QuickSpec {
                     legacyState.memoryWarningReceived = true
                     legacyState.sessionIdentifier = nil
                     let markerData = try PropertyListEncoder().encode(legacyState)
-                    try markerData.write(to: BacktraceOomWatcher.oomFileURL!, options: .atomic)
+                    try markerData.write(to: store.oomFileURL!, options: .atomic)
 
                     oomWatcher?.shutdown()
 
                     let retainedState = oomWatcher?._loadPreviousState()
                     expect(retainedState?.sessionIdentifier).to(beNil())
                     expect(retainedState?.memoryWarningReceived).to(beTrue())
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beTrue())
                 }
 
@@ -217,9 +218,9 @@ class BacktraceOomWatcherTests: QuickSpec {
                     expect(session.cancelled.wait(timeout: .now() + .seconds(2))).to(equal(.success))
                     expect(sendFinished.wait(timeout: .now() + .seconds(2))).to(equal(.success))
                     expect(try repository.countResources()).to(equal(1))
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
-                    expect(BacktraceOomWatcher.reportAttributes).to(beNil())
+                    expect(store.reportAttributes).to(beNil())
                 }
 
                 it("cleans the OOM marker after HTTP 200 even when shutdown races finalization") {
@@ -228,8 +229,8 @@ class BacktraceOomWatcherTests: QuickSpec {
                     previousState.memoryWarningReceived = true
                     previousState.sessionIdentifier = "previous-session"
                     let markerData = try PropertyListEncoder().encode(previousState)
-                    try markerData.write(to: BacktraceOomWatcher.oomFileURL!, options: .atomic)
-                    BacktraceOomWatcher.reportAttributes = ["previous": "pending"]
+                    try markerData.write(to: store.oomFileURL!, options: .atomic)
+                    store.reportAttributes = ["previous": "pending"]
 
                     let raceSession = URLSessionMock()
                     raceSession.response = MockOkResponse()
@@ -265,9 +266,9 @@ class BacktraceOomWatcherTests: QuickSpec {
                     expect(sendFinished.wait(timeout: .now() + .seconds(2))).to(equal(.success))
                     expect(raceSession.requestCount).to(equal(1))
                     expect(try repository.countResources()).to(equal(0))
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
-                    expect(BacktraceOomWatcher.reportAttributes).to(beNil())
+                    expect(store.reportAttributes).to(beNil())
                 }
             }
             
@@ -282,7 +283,7 @@ class BacktraceOomWatcherTests: QuickSpec {
                     oomWatcher?.start()
                     oomWatcher?.flushQueue()
                     
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path)).to(beFalse())
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path)).to(beFalse())
                 }
             }
             
@@ -368,7 +369,7 @@ class BacktraceOomWatcherTests: QuickSpec {
                     expect(oomWatcher?._sendPendingOomReports()).to(beTrue())
 
                     expect(try repository.countResources()).to(equal(1))
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
                 }
 
@@ -385,7 +386,7 @@ class BacktraceOomWatcherTests: QuickSpec {
 
                     expect(try repository.countResources()).to(equal(1))
                     expect(failureDelegate.calledConnectionDidFail).to(beTrue())
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
                 }
 
@@ -399,7 +400,7 @@ class BacktraceOomWatcherTests: QuickSpec {
                     expect(oomWatcher?._sendPendingOomReports()).to(beTrue())
 
                     expect(try repository.countResources()).to(equal(0))
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
                 }
 
@@ -416,7 +417,7 @@ class BacktraceOomWatcherTests: QuickSpec {
 
                     expect(try repository.countResources()).to(equal(0))
                     expect(failureDelegate.calledConnectionDidFail).to(beTrue())
-                    expect(FileManager.default.fileExists(atPath: BacktraceOomWatcher.oomFileURL!.path))
+                    expect(FileManager.default.fileExists(atPath: store.oomFileURL!.path))
                         .to(beFalse())
                 }
                 
@@ -431,8 +432,8 @@ class BacktraceOomWatcherTests: QuickSpec {
                      oomWatcher?.handleLowMemoryWarning()
                      oomWatcher?.flushQueue()
 
-                     BacktraceOomWatcher.reportAttributes = nil
-                     BacktraceOomWatcher.reportAttachments = nil
+                     store.reportAttributes = nil
+                     store.reportAttachments = nil
 
                      let delegate = BacktraceClientDelegateMock()
                      delegate.willSendClosure = { report in
@@ -514,8 +515,8 @@ private final class OomCrashReportingStub: CrashReporting {
         return report
     }
 
-    func pendingCrashReport() throws -> BacktraceReport { return report }
-    func purgePendingCrashReport() throws {}
+    func pendingCrashReport(storage: BacktraceStorage?) throws -> BacktraceReport { return report }
+    func purgePendingCrashReport(storage: BacktraceStorage?) throws {}
     func hasPendingCrashes() -> Bool { return false }
     func enableCrashReporting() throws {}
     func publishScope(attributes: Attributes, attachments: Attachments) {}

@@ -730,12 +730,12 @@ private final class PendingCrashReportingMock: CrashReporting {
         return report
     }
 
-    func pendingCrashReport() throws -> BacktraceReport {
+    func pendingCrashReport(storage: BacktraceStorage?) throws -> BacktraceReport {
         events.append("load")
         return try provider?() ?? report
     }
 
-    func purgePendingCrashReport() throws {
+    func purgePendingCrashReport(storage: BacktraceStorage?) throws {
         events.append("purge")
         if let purgeError = purgeError { throw purgeError }
         pending = false

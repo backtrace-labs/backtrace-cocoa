@@ -11,6 +11,7 @@ enum AttributesStorage {
                 self.cacheUrl = explicitDirectoryUrl
                 self.directoryUrl = explicitDirectoryUrl
                 self.fileUrl = explicitDirectoryUrl.appendingPathComponent("\(fileName).plist")
+                try BacktraceStorage.validateItem(fileUrl, type: .typeRegular)
                 return
             }
 

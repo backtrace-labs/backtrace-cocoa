@@ -54,10 +54,43 @@ https://github.com/backtrace-labs/backtrace-cocoa/blob/8551020be9334f61cd9f27d39
 ### Objective-C
 https://github.com/backtrace-labs/backtrace-cocoa/blob/8551020be9334f61cd9f27d39a7b4e7d2733d4b0/Examples/Example-iOS-ObjC/AppDelegate.m#L19-L45
 
-### Isolating native crash storage
+### Choosing one directory for SDK reports
 
-When another crash reporter runs in the same process, give PLCrashReporter a private payload path.
-This prevents another PLCrashReporter-based SDK from discovering or purging Backtrace's pending native crash.
+To keep a client's reports in a dedicated location, set `storageDirectory` **before** creating the client. The SDK reads this option once. The default value of `nil` preserves the existing locations.
+
+```swift
+let support = try FileManager.default.url(for: .applicationSupportDirectory,
+                                          in: .userDomainMask, appropriateFor: nil, create: true)
+let configuration = BacktraceClientConfiguration(credentials: credentials)
+configuration.storageDirectory = support.appendingPathComponent("MyApp/Backtrace", isDirectory: true)
+BacktraceClient.shared = try BacktraceClient(configuration: configuration)
+```
+
+In Objective-C, assign the same directory to the configuration before initialization.
+
+```objc
+BacktraceClientConfiguration *configuration = [[BacktraceClientConfiguration alloc] initWithCredentials:credentials];
+configuration.storageDirectory = [support URLByAppendingPathComponent:@"MyApp/Backtrace" isDirectory:YES];
+NSError *error = nil;
+BacktraceClient *client = [[BacktraceClient alloc] initWithConfiguration:configuration error:&error];
+```
+
+Use a writable, absolute local file URL inside your app's private storage. Choose a separate directory for each app and reporting destination. The SDK creates four subdirectories and excludes them from backups.
+
+| Directory | Contents |
+| --- | --- |
+| `database` | Retry queue, report attributes, copied attachments, recovery archives and delivery locks |
+| `metadata` | Out-of-memory state and earlier report metadata |
+| `breadcrumbs` | Breadcrumb log on supported platforms. Use a single filename in breadcrumb settings. |
+| `native-crashes` | PLCrashReporter payload and matching crash context |
+
+The client throws on invalid storage paths or a conflicting crash reporter. Keep the directory under app control. Avoid symbolic links, overlapping stores and concurrent use by other apps. File isolation does not change the process-wide native handler or device identifier. Files supplied by the app remain the app's responsibility.
+
+**Upgrades and retries.** Resolve the same app-relative directory on every launch, including after an update. The absolute path of an iOS app container can change. If you already have queued reports, continue using their original directory and credentials until delivery completes. Selecting a different directory leaves the old queue in place. The SDK never automatically combines stores.
+
+### Configuring only the native crash payload directory
+
+Existing integrations can still set a custom PLCrashReporter base path with `storageDirectory` left at `nil`. This changes the native payload and snapshot location while keeping the other SDK defaults. If you also set `storageDirectory`, give PLCrashReporter its exact `native-crashes` subdirectory as the base path.
 
 ```swift
 let payloadDirectory = cachesDirectory.appendingPathComponent("BacktraceCrashPayload", isDirectory: true)

@@ -312,8 +312,8 @@ private final class StartupCrashReportingMock: CrashReporting {
         return report
     }
 
-    func pendingCrashReport() throws -> BacktraceReport { return report }
-    func purgePendingCrashReport() throws {}
+    func pendingCrashReport(storage: BacktraceStorage?) throws -> BacktraceReport { return report }
+    func purgePendingCrashReport(storage: BacktraceStorage?) throws {}
     func hasPendingCrashes() -> Bool { return false }
     func enableCrashReporting() throws { enableCalls += 1 }
     func publishScope(attributes: Attributes, attachments: Attachments) {}

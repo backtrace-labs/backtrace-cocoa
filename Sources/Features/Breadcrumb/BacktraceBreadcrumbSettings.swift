@@ -10,7 +10,7 @@ import Foundation
     /// Max byte size of breadcrumbs file. Note this has to be a power of 2 (4k, 8k, 16k, 32k, 64k)
     @objc public var maxQueueFileSizeBytes: Int
 
-    /// File name to write breadcrumb
+    /// File name to write breadcrumbs. With custom SDK storage this must be a single file name.
     @objc public let breadcrumbLogFileName: String
 
     /// Breadcrumb types allow to add
@@ -46,6 +46,7 @@ import Foundation
         super.init()
     }
 
+    /// Returns the default Documents location. Clients with custom storage resolve the file in their own directory.
     @objc public func getBreadcrumbLogPath() throws -> URL {
         var fileURL = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         fileURL.appendPathComponent(breadcrumbLogFileName)

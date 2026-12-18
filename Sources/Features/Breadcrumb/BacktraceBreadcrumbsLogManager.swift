@@ -4,12 +4,20 @@ import Foundation
 
     private var breadcrumbId: Int
     private let backtraceBreadcrumbFile: BacktraceBreadcrumbFile
+    private let info: BreadcrumbsInfo
 
-    init(breadcrumbSettings: BacktraceBreadcrumbSettings) throws {
-        self.backtraceBreadcrumbFile = try BacktraceBreadcrumbFile(breadcrumbSettings)
+    init(breadcrumbSettings: BacktraceBreadcrumbSettings,
+         directory: URL? = nil, info: BreadcrumbsInfo = BreadcrumbsInfo()) throws {
+        self.info = info
+        self.backtraceBreadcrumbFile = try BacktraceBreadcrumbFile(breadcrumbSettings, directory: directory)
 
         self.breadcrumbId = Date().millisecondsSince1970
-        BreadcrumbsInfo.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
+        if directory == nil {
+            info.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
+        } else {
+            // Until the first successful write a previous session's file may still be on disk.
+            info.update(id: nil, file: nil)
+        }
 
         super.init()
     }
@@ -28,7 +36,7 @@ import Foundation
 
         guard backtraceBreadcrumbFile.addBreadcrumb(breadcrumb) else { return false }
         breadcrumbId += 1
-        BreadcrumbsInfo.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
+        info.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
         return true
     }
 
@@ -36,7 +44,7 @@ import Foundation
         let result = backtraceBreadcrumbFile.clear()
         if result {
             breadcrumbId = Date().millisecondsSince1970
-            BreadcrumbsInfo.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
+            info.update(id: breadcrumbId, file: backtraceBreadcrumbFile.breadcrumbLogURL)
         }
         return result
     }
